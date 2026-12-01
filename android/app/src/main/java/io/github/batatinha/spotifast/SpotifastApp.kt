@@ -11,6 +11,7 @@ class SpotifastApp : Application(), ImageLoaderFactory {
         // Covers older versions saved to disk; nothing is written there now.
         cacheDir.resolve("image_cache").deleteRecursively()
         Native.init(this, filesDir.absolutePath, cacheDir.absolutePath)
+        PlayLog.init(this)
     }
 
     /** Covers live in memory only, so the app's storage never grows. */

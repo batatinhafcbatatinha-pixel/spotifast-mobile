@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -19,7 +20,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Tab { Library, Search }
+enum class Tab { Library, Search, Stats }
 
 /** Player reads after a command, 100 ms apart. */
 private const val FAST_POLLS = 20
@@ -158,8 +159,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun shownSongs(collection: Collection): List<Song>? =
         songs[collection.uri]?.let { arrangeSongs(it, songSort, songFilter) }
 
-    private fun loadPlayed() = viewModelScope.launch {
-        played = runCatching { Spotify.recentlyPlayedContexts() }.getOrDefault(played)
+    private fun loadPlayed() = viewModelScope.launch { readRecentlyPlayed() }
+
+    /**
+     * Reads Spotify's last 50 plays: the library's "recently played" order,
+     * and plays from other devices kept for the Stats tab, since Spotify
+     * forgets all but the latest 50. Null when Spotify could not be reached.
+     */
+    private suspend fun readRecentlyPlayed(): RecentlyPlayed? {
+        val recent = runCatching { Spotify.recentlyPlayed() }.getOrNull() ?: return null
+        played = recent.contexts
+        withContext(Dispatchers.Default) { PlayLog.keepReported(recent.plays) }
+        return recent
     }
 
     var query by mutableStateOf("")
@@ -274,6 +285,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() = viewModelScope.launch {
         io { Native.signOut() }
+        // What was listened to is the account's; it goes with it.
+        PlayLog.clear()
+        stats.clear()
         playlists = emptyList()
         albums = emptyList()
         songs.clear()
@@ -350,6 +364,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             searching = false
         }
     }
+
+    // ----- Stats -----
+
+    var statsPeriod by mutableStateOf(StatsPeriod.Week)
+        private set
+    var statsKind by mutableStateOf(StatsKind.Artists)
+    val stats = mutableStateMapOf<StatsPeriod, ListeningStats>()
+    var statsLoading by mutableStateOf(false)
+        private set
+    private var statsJob: Job? = null
+
+    fun showStats(period: StatsPeriod) {
+        statsPeriod = period
+        loadStats()
+    }
+
+    /**
+     * Loads the period on screen. Spotify's rankings are read once a
+     * session unless [force]; the week is counted again every time, since
+     * new plays may have come in.
+     */
+    fun loadStats(force: Boolean = false) {
+        val period = statsPeriod
+        if (period.range != null && period in stats && !force) return
+        statsJob?.cancel()
+        statsJob = viewModelScope.launch {
+            statsLoading = true
+            try {
+                stats[period] = when (val range = period.range) {
+                    null -> {
+                        val weekAgo = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+                        if (readRecentlyPlayed() == null) error = "Spotify could not be reached: showing only the plays saved on this phone."
+                        // Spotify's four-week ranking lends the artists their pictures.
+                        val known = stats[StatsPeriod.Month]?.artists?.map { it.collection }
+                            ?: runCatching { Spotify.topArtists("short_term") }.getOrDefault(emptyList())
+                        withContext(Dispatchers.Default) {
+                            statsFromPlays(PlayLog.plays(), weekAgo, known)
+                        }
+                    }
+                    else -> statsFromTop(Spotify.topArtists(range), Spotify.topSongs(range))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed(e)
+            } finally {
+                // A period chosen meanwhile has its own load running.
+                if (isActive) statsLoading = false
+            }
+        }
+    }
+
+    /** Plays a ranked list of songs from [index], in the order shown. */
+    fun playRanked(songs: List<Song>, index: Int) = playList(songs, index)
 
     // ----- Playback -----
 
@@ -438,6 +506,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             play(collection, index?.let { shown.getOrNull(it) }, shuffle)
             return
         }
+        playList(shown, index, shuffle)
+    }
+
+    /** Plays [shown] as a list of songs, in the order on screen, from [index]. */
+    private fun playList(shown: List<Song>, index: Int?, shuffle: Boolean = false) {
         if (!status.playbackSignedIn) {
             error = "Set up playback on this phone first."
             return
