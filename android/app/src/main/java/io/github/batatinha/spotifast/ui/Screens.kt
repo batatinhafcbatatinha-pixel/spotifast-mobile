@@ -105,6 +105,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.batatinha.spotifast.AppViewModel
+import io.github.batatinha.spotifast.R
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import io.github.batatinha.spotifast.Collection
 import io.github.batatinha.spotifast.Song
 import io.github.batatinha.spotifast.Tab
@@ -154,7 +157,7 @@ private fun BusyOverlay(message: String, onCancel: () -> Unit) {
             CircularProgressIndicator()
             Spacer(Modifier.height(16.dp))
             Text(message)
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }
 }
@@ -185,35 +188,34 @@ private fun SetupScreen(vm: AppViewModel) {
             Modifier.size(64.dp).clip(CircleShape).background(Green),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Default.PlayArrow, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(36.dp)) }
-        Text("Spotifast", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
         Text(
-            "Spotify, light and fast. Playback needs Spotify Premium.",
+            stringResource(R.string.setup_tagline),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Card(colors = CardDefaults.cardColors(containerColor = Surface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("1. Register Spotifast with Spotify", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.setup_register_title), fontWeight = FontWeight.SemiBold)
                 Text(
-                    "In the Spotify developer dashboard (developer.spotify.com/dashboard), " +
-                        "choose Create app, tick Web API, and add this redirect URI:",
+                    stringResource(R.string.setup_register_help),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(REDIRECT_URI, color = Green, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(REDIRECT_URI)) }) { Text("Copy") }
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(REDIRECT_URI)) }) { Text(stringResource(R.string.copy)) }
                 }
                 Text(
-                    "Already use Spotifast on a computer? The same Client ID works here.",
+                    stringResource(R.string.setup_same_client_id),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
-        Text("2. Paste the Client ID", fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.setup_paste_title), fontWeight = FontWeight.SemiBold)
         OutlinedTextField(
             value = clientId,
             onValueChange = { clientId = it.trim() },
-            label = { Text("Client ID") },
+            label = { Text(stringResource(R.string.client_id)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (clientId.length == 32) start() }),
@@ -223,7 +225,7 @@ private fun SetupScreen(vm: AppViewModel) {
             onClick = { start() },
             enabled = clientId.length == 32,
             modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("Sign in with Spotify") }
+        ) { Text(stringResource(R.string.sign_in)) }
     }
 }
 
@@ -242,19 +244,19 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
                         selected = vm.tab == Tab.Library && vm.stack.isEmpty(),
                         onClick = { vm.stack.clear(); vm.tab = Tab.Library },
                         icon = { Icon(Icons.Default.LibraryMusic, null) },
-                        label = { Text("Library") },
+                        label = { Text(stringResource(R.string.tab_library)) },
                     )
                     NavigationBarItem(
                         selected = vm.tab == Tab.Search && vm.stack.isEmpty(),
                         onClick = { vm.stack.clear(); vm.tab = Tab.Search },
                         icon = { Icon(Icons.Default.Search, null) },
-                        label = { Text("Search") },
+                        label = { Text(stringResource(R.string.tab_search)) },
                     )
                     NavigationBarItem(
                         selected = vm.tab == Tab.Stats && vm.stack.isEmpty(),
                         onClick = { vm.stack.clear(); vm.tab = Tab.Stats },
                         icon = { Icon(Icons.Default.BarChart, null) },
-                        label = { Text("Stats") },
+                        label = { Text(stringResource(R.string.tab_stats)) },
                     )
                 }
             }
@@ -281,26 +283,26 @@ private fun LibraryScreen(vm: AppViewModel) {
     if (themes) ThemeDialog(vm) { themes = false }
     Column {
         TopAppBar(
-            title = { Text("Your Library", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.your_library), fontWeight = FontWeight.Bold) },
             actions = {
                 IconButton(onClick = {
                     filtering = !filtering
                     if (!filtering) vm.libraryText = ""
-                }) { Icon(Icons.Default.Search, "Filter the library") }
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                }) { Icon(Icons.Default.Search, stringResource(R.string.filter_library)) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; vm.loadLibrary() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.refresh)) }, onClick = { menu = false; vm.loadLibrary() })
                     DropdownMenuItem(
-                        text = { Text("Play what's on my other device here") },
+                        text = { Text(stringResource(R.string.transfer_here)) },
                         onClick = { menu = false; vm.transfer() },
                     )
-                    DropdownMenuItem(text = { Text("Theme") }, onClick = { menu = false; themes = true })
-                    DropdownMenuItem(text = { Text("Sign out") }, onClick = { menu = false; vm.signOut() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.theme)) }, onClick = { menu = false; themes = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.sign_out)) }, onClick = { menu = false; vm.signOut() })
                 }
             },
         )
         if (filtering) {
-            FilterField(vm.libraryText, "Filter playlists and albums") { vm.libraryText = it }
+            FilterField(vm.libraryText, stringResource(R.string.filter_library_hint)) { vm.libraryText = it }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -311,15 +313,16 @@ private fun LibraryScreen(vm: AppViewModel) {
                 FilterChip(
                     selected = vm.libraryShow == show,
                     onClick = { vm.libraryShow = if (vm.libraryShow == show) LibraryShow.All else show },
-                    label = { Text(show.label) },
+                    label = { Text(stringResource(show.label)) },
                 )
             }
         }
-        SortRow(vm.librarySort.label, LibrarySort.entries, { it.label }, vm::sortLibrary)
+        SortRow(vm.librarySort, LibrarySort.entries, { it.label }, vm::sortLibrary)
         if (vm.libraryLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         val shown = vm.library
+        val likedName = stringResource(R.string.liked_songs)
         val showLiked = vm.libraryShow != LibraryShow.Albums && vm.libraryShow != LibraryShow.Mine &&
-            (vm.libraryText.isBlank() || "liked songs".contains(vm.libraryText.trim().lowercase()))
+            (vm.libraryText.isBlank() || likedName.lowercase().contains(vm.libraryText.trim().lowercase()))
         LazyColumn(Modifier.fillMaxSize()) {
             if (!vm.status.playbackSignedIn) {
                 item { PlaybackSetupCard(vm) }
@@ -327,7 +330,7 @@ private fun LibraryScreen(vm: AppViewModel) {
             if (showLiked) item { CollectionRow(vm.liked) { vm.open(vm.liked) } }
             itemsIndexed(shown, key = { i, _ -> "c$i" }) { _, it -> CollectionRow(it) { vm.open(it) } }
             if (shown.isEmpty() && !vm.libraryLoading) {
-                item { EmptyNote("Nothing matches.") }
+                item { EmptyNote(stringResource(R.string.nothing_matches)) }
             }
         }
     }
@@ -340,13 +343,12 @@ private fun PlaybackSetupCard(vm: AppViewModel) {
         modifier = Modifier.fillMaxWidth().padding(16.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Play music on this phone", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.playback_setup_title), fontWeight = FontWeight.SemiBold)
             Text(
-                "Approve playback once in the browser. This phone then shows up in " +
-                    "Spotify Connect as Spotifast.",
+                stringResource(R.string.playback_setup_text),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = vm::setUpPlayback) { Text("Set up playback here") }
+            Button(onClick = vm::setUpPlayback) { Text(stringResource(R.string.playback_setup_button)) }
         }
     }
 }
@@ -403,9 +405,9 @@ private fun CollectionRow(collection: Collection, onClick: () -> Unit) {
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(collection.title(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                collection.subtitle,
+                collection.subtitleText(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
@@ -413,6 +415,19 @@ private fun CollectionRow(collection: Collection, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/** The collection's name; Liked Songs is named in the phone's language. */
+@Composable
+private fun Collection.title(): String =
+    if (kind == Collection.Kind.Liked) stringResource(R.string.liked_songs) else name
+
+/** The line under a collection's name; artists and Liked Songs are described in the phone's language. */
+@Composable
+private fun Collection.subtitleText(): String = when (kind) {
+    Collection.Kind.Liked -> stringResource(R.string.liked_songs_subtitle)
+    Collection.Kind.Artist -> stringResource(R.string.artist)
+    else -> subtitle
 }
 
 @Composable
@@ -447,10 +462,10 @@ private fun SongRow(song: Song, current: Boolean, onClick: () -> Unit, onQueue: 
             )
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Muted) }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = Muted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
-                    text = { Text("Add to queue") },
+                    text = { Text(stringResource(R.string.add_to_queue)) },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
                     onClick = { menu = false; onQueue() },
                 )
@@ -472,19 +487,19 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
     var filtering by rememberSaveable(collection.uri) { mutableStateOf(false) }
     Column {
         TopAppBar(
-            title = { Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text(collection.title(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
-                IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
             },
             actions = {
                 IconButton(onClick = {
                     filtering = !filtering
                     if (!filtering) vm.songFilter = vm.songFilter.copy(text = "")
-                }) { Icon(Icons.Default.Search, "Filter the songs") }
+                }) { Icon(Icons.Default.Search, stringResource(R.string.filter_songs)) }
             },
         )
         if (filtering) {
-            FilterField(vm.songFilter.text, "Filter by title, artist or album") {
+            FilterField(vm.songFilter.text, stringResource(R.string.filter_songs_hint)) {
                 vm.songFilter = vm.songFilter.copy(text = it)
             }
         }
@@ -501,20 +516,20 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                         liked = collection.kind == Collection.Kind.Liked,
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text(collection.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(collection.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(collection.title(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(collection.subtitleText(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = { vm.playShown(collection, songs.orEmpty(), null) }, enabled = !songs.isNullOrEmpty()) {
                             Icon(Icons.Default.PlayArrow, null)
-                            Text("Play")
+                            Text(stringResource(R.string.play))
                         }
                         OutlinedButton(
                             onClick = { vm.playShown(collection, songs.orEmpty(), null, shuffle = true) },
                             enabled = !songs.isNullOrEmpty(),
                         ) {
                             Icon(Icons.Default.Shuffle, null)
-                            Text(" Shuffle")
+                            Text(" " + stringResource(R.string.shuffle))
                         }
                     }
                 }
@@ -549,11 +564,11 @@ private fun SearchScreen(vm: AppViewModel) {
         OutlinedTextField(
             value = vm.query,
             onValueChange = vm::search,
-            placeholder = { Text("What do you want to listen to?") },
+            placeholder = { Text(stringResource(R.string.search_hint)) },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
                 if (vm.query.isNotEmpty()) {
-                    IconButton(onClick = { vm.search("") }) { Icon(Icons.Default.Close, "Clear") }
+                    IconButton(onClick = { vm.search("") }) { Icon(Icons.Default.Close, stringResource(R.string.clear)) }
                 }
             },
             singleLine = true,
@@ -564,21 +579,21 @@ private fun SearchScreen(vm: AppViewModel) {
         val r = vm.results
         LazyColumn(Modifier.fillMaxSize()) {
             if (r.songs.isNotEmpty()) {
-                item { SectionTitle("Songs") }
+                item { SectionTitle(stringResource(R.string.songs)) }
                 itemsIndexed(r.songs, key = { i, _ -> "s$i" }) { _, song ->
                     SongRow(song, song.uri == playing, onClick = { vm.play(null, song) }, onQueue = { vm.queue(song) })
                 }
             }
             if (r.artists.isNotEmpty()) {
-                item { SectionTitle("Artists") }
+                item { SectionTitle(stringResource(R.string.artists)) }
                 itemsIndexed(r.artists, key = { i, _ -> "r$i" }) { _, it -> CollectionRow(it) { vm.open(it) } }
             }
             if (r.albums.isNotEmpty()) {
-                item { SectionTitle("Albums") }
+                item { SectionTitle(stringResource(R.string.albums)) }
                 itemsIndexed(r.albums, key = { i, _ -> "a$i" }) { _, it -> CollectionRow(it) { vm.open(it) } }
             }
             if (r.playlists.isNotEmpty()) {
-                item { SectionTitle("Playlists") }
+                item { SectionTitle(stringResource(R.string.playlists)) }
                 itemsIndexed(r.playlists, key = { i, _ -> "p$i" }) { _, it -> CollectionRow(it) { vm.open(it) } }
             }
         }
@@ -596,9 +611,9 @@ private fun StatsScreen(vm: AppViewModel) {
     val stats = vm.stats[period]
     Column {
         TopAppBar(
-            title = { Text("Your stats", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.your_stats), fontWeight = FontWeight.Bold) },
             actions = {
-                IconButton(onClick = { vm.loadStats(force = true) }) { Icon(Icons.Default.Refresh, "Refresh") }
+                IconButton(onClick = { vm.loadStats(force = true) }) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
             },
         )
         Row(
@@ -608,7 +623,7 @@ private fun StatsScreen(vm: AppViewModel) {
         ) {
             PeriodSelect(period, vm::showStats)
             StatsKind.entries.forEach { kind ->
-                FilterChip(selected = kind == vm.statsKind, onClick = { vm.statsKind = kind }, label = { Text(kind.label) })
+                FilterChip(selected = kind == vm.statsKind, onClick = { vm.statsKind = kind }, label = { Text(stringResource(kind.label)) })
             }
         }
         if (vm.statsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -623,7 +638,7 @@ private fun StatsScreen(vm: AppViewModel) {
                         imageUrl = artist.imageUrl,
                         round = true,
                         title = artist.name,
-                        subtitle = playCount(ranked.plays) ?: "Artist",
+                        subtitle = playCount(ranked.plays) ?: stringResource(R.string.artist),
                         onClick = if (artist.id.isNotEmpty()) ({ vm.open(artist) }) else null,
                     )
                 }
@@ -645,7 +660,7 @@ private fun StatsScreen(vm: AppViewModel) {
                 StatsKind.Albums -> itemsIndexed(stats.albums, key = { i, _ -> "l$i" }) { i, ranked ->
                     val album = ranked.collection
                     val detail = playCount(ranked.plays)
-                        ?: if (ranked.songs == 1) "1 of your top songs" else "${ranked.songs} of your top songs"
+                        ?: pluralStringResource(R.plurals.top_songs_count, ranked.songs, ranked.songs)
                     RankedRow(
                         rank = i + 1,
                         imageUrl = album.imageUrl,
@@ -660,16 +675,13 @@ private fun StatsScreen(vm: AppViewModel) {
                 StatsKind.Songs -> stats.songs.isEmpty()
                 StatsKind.Albums -> stats.albums.isEmpty()
             }
-            if (empty && !vm.statsLoading) item { EmptyNote("Nothing played in this period yet.") }
+            if (empty && !vm.statsLoading) item { EmptyNote(stringResource(R.string.stats_empty)) }
         }
     }
 }
 
-private fun playCount(plays: Int?): String? = when (plays) {
-    null -> null
-    1 -> "1 play"
-    else -> "$plays plays"
-}
+@Composable
+private fun playCount(plays: Int?): String? = plays?.let { pluralStringResource(R.plurals.play_count, it, it) }
 
 /** The period picked from a menu, so the kinds of ranking keep the row. */
 @Composable
@@ -678,13 +690,13 @@ private fun PeriodSelect(selected: StatsPeriod, onPick: (StatsPeriod) -> Unit) {
     Box {
         AssistChip(
             onClick = { open = true },
-            label = { Text(selected.label) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, "Choose a period") },
+            label = { Text(stringResource(selected.label)) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, stringResource(R.string.choose_period)) },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             StatsPeriod.entries.forEach { period ->
                 DropdownMenuItem(
-                    text = { Text(period.label) },
+                    text = { Text(stringResource(period.label)) },
                     onClick = { open = false; onPick(period) },
                     trailingIcon = if (period == selected) ({ Icon(Icons.Default.Check, null) }) else null,
                 )
@@ -701,17 +713,20 @@ private fun StatsNote(period: StatsPeriod, kind: StatsKind, stats: ListeningStat
         val minutes = stats?.minutes
         if (plays != null && minutes != null) {
             Text(
-                "${playCount(plays) ?: ""} · ${if (minutes >= 120) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"}",
+                "${playCount(plays) ?: ""} · " + if (minutes >= 120) {
+                    stringResource(R.string.duration_hours_minutes, minutes / 60, minutes % 60)
+                } else {
+                    stringResource(R.string.duration_minutes, minutes)
+                },
                 fontWeight = FontWeight.SemiBold,
             )
         }
         val source = when {
             period == StatsPeriod.Week ->
-                "Counted from songs played in Spotifast on this phone, and the plays Spotify reports from your other devices. " +
-                    "Spotify shows apps only its last 50, so open Spotifast now and then to keep them all."
+                stringResource(R.string.stats_source_week)
             kind == StatsKind.Albums ->
-                "Ranked from your top 50 songs: Spotify has no album ranking."
-            else -> "Ranked by Spotify from your listening on all your devices."
+                stringResource(R.string.stats_source_albums)
+            else -> stringResource(R.string.stats_source_spotify)
         }
         Text(source, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
@@ -763,10 +778,10 @@ private fun RankedRow(
         }
         if (onQueue != null) {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Muted) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = Muted) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Add to queue") },
+                        text = { Text(stringResource(R.string.add_to_queue)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
                         onClick = { menu = false; onQueue() },
                     )
@@ -810,10 +825,10 @@ private fun MiniPlayer(vm: AppViewModel) {
                 CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
             } else {
                 IconButton(onClick = vm::toggle) {
-                    Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause")
+                    Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(R.string.play_or_pause))
                 }
             }
-            IconButton(onClick = vm::next) { Icon(Icons.Default.SkipNext, "Next") }
+            IconButton(onClick = vm::next) { Icon(Icons.Default.SkipNext, stringResource(R.string.next)) }
         }
         LinearProgressIndicator(
             progress = {
@@ -854,7 +869,7 @@ private fun FilterField(value: String, hint: String, onChange: (String) -> Unit)
         leadingIcon = { Icon(Icons.Default.Search, null) },
         trailingIcon = {
             if (value.isNotEmpty()) {
-                IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Close, "Clear") }
+                IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Close, stringResource(R.string.clear)) }
             }
         },
         singleLine = true,
@@ -864,20 +879,20 @@ private fun FilterField(value: String, hint: String, onChange: (String) -> Unit)
 
 /** The current sort, with a menu of [options]. */
 @Composable
-private fun <T> SortRow(current: String, options: List<T>, label: (T) -> String, onPick: (T) -> Unit) {
+private fun <T> SortRow(current: T, options: List<T>, label: (T) -> Int, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(horizontal = 8.dp)) {
         TextButton(onClick = { open = true }) {
             Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(18.dp))
-            Text("  " + current)
+            Text("  " + stringResource(label(current)))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
                     text = {
                         Text(
-                            label(option),
-                            color = if (label(option) == current) Green else MaterialTheme.colorScheme.onSurface,
+                            stringResource(label(option)),
+                            color = if (option == current) Green else MaterialTheme.colorScheme.onSurface,
                         )
                     },
                     onClick = { open = false; onPick(option) },
@@ -893,13 +908,13 @@ private fun SongControls(vm: AppViewModel, all: List<Song>, shownCount: Int, loa
     var lengthMenu by remember { mutableStateOf(false) }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SortRow(vm.songSort.label, songSorts(all), { it.label }, vm::sortSongs)
+            SortRow(vm.songSort, songSorts(all), { it.label }, vm::sortSongs)
             Spacer(Modifier.weight(1f))
             Text(
                 when {
-                    loading != null -> "Loading ${loading.first} of ${loading.second}…"
-                    filter.active -> "$shownCount of ${all.size}"
-                    else -> "${all.size} songs"
+                    loading != null -> stringResource(R.string.loading_songs, loading.first, loading.second)
+                    filter.active -> stringResource(R.string.shown_of_total, shownCount, all.size)
+                    else -> pluralStringResource(R.plurals.song_count, all.size, all.size)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -914,12 +929,12 @@ private fun SongControls(vm: AppViewModel, all: List<Song>, shownCount: Int, loa
                 FilterChip(
                     selected = filter.length != LengthFilter.Any,
                     onClick = { lengthMenu = true },
-                    label = { Text(filter.length.label) },
+                    label = { Text(stringResource(filter.length.label)) },
                 )
                 DropdownMenu(expanded = lengthMenu, onDismissRequest = { lengthMenu = false }) {
                     LengthFilter.entries.forEach { length ->
                         DropdownMenuItem(
-                            text = { Text(length.label) },
+                            text = { Text(stringResource(length.label)) },
                             onClick = { lengthMenu = false; vm.songFilter = filter.copy(length = length) },
                         )
                     }
@@ -929,11 +944,11 @@ private fun SongControls(vm: AppViewModel, all: List<Song>, shownCount: Int, loa
                 FilterChip(
                     selected = filter.hideExplicit,
                     onClick = { vm.songFilter = filter.copy(hideExplicit = !filter.hideExplicit) },
-                    label = { Text("Hide explicit") },
+                    label = { Text(stringResource(R.string.hide_explicit)) },
                 )
             }
             if (filter.active) {
-                TextButton(onClick = { vm.songFilter = SongFilter() }) { Text("Clear filters") }
+                TextButton(onClick = { vm.songFilter = SongFilter() }) { Text(stringResource(R.string.clear_filters)) }
             }
         }
         if (loading != null) {
@@ -943,7 +958,7 @@ private fun SongControls(vm: AppViewModel, all: List<Song>, shownCount: Int, loa
                 trackColor = Track,
             )
         }
-        if (shownCount == 0 && all.isNotEmpty()) EmptyNote("No songs match these filters.")
+        if (shownCount == 0 && all.isNotEmpty()) EmptyNote(stringResource(R.string.no_songs_match))
     }
 }
 
@@ -976,32 +991,36 @@ private fun ThemeDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     }
                 }.getOrNull()
             }
-            message = if (text == null) "Could not read that file." else vm.importTheme(text) ?: "Theme added."
+            message = if (text == null) {
+                context.getString(R.string.theme_unreadable_file)
+            } else {
+                vm.importTheme(text) ?: context.getString(R.string.theme_added)
+            }
         }
     }
     val current = LocalPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Theme") },
+        title = { Text(stringResource(R.string.theme)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Appearance.entries.filter { it != Appearance.Custom }.forEach { appearance ->
-                    ThemeChoice(appearance.label, vm.appearance == appearance, onClick = { vm.setTheme(appearance, vm.accent) })
+                    ThemeChoice(stringResource(appearance.label), vm.appearance == appearance, onClick = { vm.setTheme(appearance, vm.accent) })
                 }
                 if (vm.customThemes.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Text("Your themes", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.your_themes), fontWeight = FontWeight.SemiBold)
                     vm.customThemes.forEach { theme ->
                         ThemeChoice(theme.name, vm.customTheme == theme, onClick = { vm.useCustomTheme(theme) }) {
                             IconButton(onClick = { vm.removeTheme(theme) }) {
-                                Icon(Icons.Default.Delete, "Remove ${theme.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Default.Delete, stringResource(R.string.remove_theme, theme.name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
                 if (vm.appearance.takesAccent) {
                 Spacer(Modifier.height(12.dp))
-                Text("Accent colour", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.accent_colour), fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val dark = current.dark
@@ -1016,39 +1035,44 @@ private fun ThemeDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (vm.accent == accent) {
-                                Icon(Icons.Default.Check, accent.label, tint = MaterialTheme.colorScheme.onPrimary)
+                                Icon(Icons.Default.Check, stringResource(accent.label), tint = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
                     }
                 }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Make your own", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.make_your_own), fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Import a theme file, paste one you copied, or copy this theme to start from it. THEMES.md on GitHub explains the format.",
+                    stringResource(R.string.make_your_own_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { pick.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) {
-                        Text("Import file")
+                        Text(stringResource(R.string.import_file))
                     }
                     OutlinedButton(onClick = {
                         val text = clipboard.getText()?.text
-                        message = if (text.isNullOrBlank()) "The clipboard is empty." else vm.importTheme(text) ?: "Theme added."
-                    }) { Text("Paste") }
+                        message = if (text.isNullOrBlank()) {
+                            context.getString(R.string.clipboard_empty)
+                        } else {
+                            vm.importTheme(text) ?: context.getString(R.string.theme_added)
+                        }
+                    }) { Text(stringResource(R.string.paste)) }
                     OutlinedButton(onClick = {
-                        val name = vm.customTheme?.name ?: "My ${vm.appearance.label}"
+                        val name = vm.customTheme?.name
+                            ?: context.getString(R.string.my_theme_name, context.getString(vm.appearance.label))
                         clipboard.setText(AnnotatedString(current.toJson(name).toString(2)))
-                        message = "Copied this theme as JSON."
-                    }) { Text("Copy") }
+                        message = context.getString(R.string.theme_copied)
+                    }) { Text(stringResource(R.string.copy)) }
                 }
                 message?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
     )
 }
 

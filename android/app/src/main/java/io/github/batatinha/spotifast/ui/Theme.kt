@@ -1,6 +1,7 @@
 package io.github.batatinha.spotifast.ui
 
 import android.app.Activity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -18,6 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.core.view.WindowCompat
+import io.github.batatinha.spotifast.R
 
 /** The colours the screens use beyond Material's own roles. */
 data class Palette(
@@ -55,100 +57,100 @@ private val BlackBase = Palette(
  * Themes. The first four take an [Accent]; the rest bring their own
  * colours, after well-known Spicetify themes and palettes.
  */
-enum class Appearance(val label: String, val palette: Palette?) {
-    System("Same as the phone", null),
-    Dark("Dark", DarkBase),
-    Light("Light", LightBase),
-    Black("Black (AMOLED)", BlackBase),
+enum class Appearance(@StringRes val label: Int, val palette: Palette?) {
+    System(R.string.appearance_system, null),
+    Dark(R.string.appearance_dark, DarkBase),
+    Light(R.string.appearance_light, LightBase),
+    Black(R.string.appearance_black, BlackBase),
 
     /** Colours taken from the cover of the song playing (Dribbblish Dynamic, Lucid). */
-    Dynamic("Dynamic (from the cover)", null),
+    Dynamic(R.string.appearance_dynamic, null),
 
     Mocha(
-        "Catppuccin Mocha",
+        R.string.appearance_mocha,
         Palette(Color(0xFFCBA6F7), Color(0xFF1E1E2E), Color(0xFF181825), Color(0xFF313244),
             Color(0xFF45475A), Color(0xFFA6ADC8), Color(0xFFCDD6F4), dark = true),
     ),
     Latte(
-        "Catppuccin Latte",
+        R.string.appearance_latte,
         Palette(Color(0xFF8839EF), Color(0xFFEFF1F5), Color(0xFFE6E9EF), Color(0xFFCCD0DA),
             Color(0xFFBCC0CC), Color(0xFF6C6F85), Color(0xFF4C4F69), dark = false),
     ),
     Dracula(
-        "Dracula",
+        R.string.appearance_dracula,
         Palette(Color(0xFFBD93F9), Color(0xFF282A36), Color(0xFF21222C), Color(0xFF44475A),
             Color(0xFF6272A4), Color(0xFF9EA8C7), Color(0xFFF8F8F2), dark = true),
     ),
     Nord(
-        "Nord",
+        R.string.appearance_nord,
         Palette(Color(0xFF88C0D0), Color(0xFF2E3440), Color(0xFF3B4252), Color(0xFF434C5E),
             Color(0xFF4C566A), Color(0xFFA3B1C6), Color(0xFFECEFF4), dark = true),
     ),
     Gruvbox(
-        "Gruvbox",
+        R.string.appearance_gruvbox,
         Palette(Color(0xFFFE8019), Color(0xFF282828), Color(0xFF32302F), Color(0xFF3C3836),
             Color(0xFF504945), Color(0xFFA89984), Color(0xFFEBDBB2), dark = true),
     ),
     Fluent(
-        "Fluent",
+        R.string.appearance_fluent,
         Palette(Color(0xFF60CDFF), Color(0xFF202020), Color(0xFF2B2B2B), Color(0xFF353535),
             Color(0xFF4A4A4A), Color(0xFFC5C5C5), Color(0xFFFFFFFF), dark = true),
     ),
     Comfy(
-        "Comfy",
+        R.string.appearance_comfy,
         Palette(Color(0xFF8FA4F5), Color(0xFF16191E), Color(0xFF1E2229), Color(0xFF282D36),
             Color(0xFF3A4150), Color(0xFF8D96A6), Color(0xFFDCE0E8), dark = true),
     ),
     Throwback(
-        "Throwback",
+        R.string.appearance_throwback,
         Palette(Color(0xFF84BD00), Color(0xFF121314), Color(0xFF222326), Color(0xFF2E2F33),
             Color(0xFF45464B), Color(0xFFA0A0A0), Color(0xFFFFFFFF), dark = true),
     ),
     Eighties(
-        "80s synthwave",
+        R.string.appearance_eighties,
         Palette(Color(0xFFFF4FD8), Color(0xFF1A0B2E), Color(0xFF261447), Color(0xFF341D5C),
             Color(0xFF00E5FF), Color(0xFF9D8FD0), Color(0xFFF6E8FF), dark = true),
     ),
     Nineties(
-        "90s vaporwave",
+        R.string.appearance_nineties,
         Palette(Color(0xFFFF71CE), Color(0xFF2D1B4E), Color(0xFF3B2766), Color(0xFF4A3380),
             Color(0xFF01CDFE), Color(0xFFB9F2E4), Color(0xFFFFFBF0), dark = true, font = FontFamily.Monospace),
     ),
     Terminal(
-        "Terminal",
+        R.string.appearance_terminal,
         Palette(Color(0xFF33FF66), Color(0xFF020A04), Color(0xFF07160B), Color(0xFF0D2414),
             Color(0xFF1C5A2E), Color(0xFF29B34F), Color(0xFFB8FFC8), dark = true, font = FontFamily.Monospace),
     ),
     Cyberpunk(
-        "Cyberpunk",
+        R.string.appearance_cyberpunk,
         Palette(Color(0xFFFCEE0A), Color(0xFF050608), Color(0xFF101318), Color(0xFF1A1F27),
             Color(0xFF00F0FF), Color(0xFF00C2CC), Color(0xFFEAF6FF), dark = true, font = FontFamily.Monospace),
     ),
     Coffee(
-        "Coffee",
+        R.string.appearance_coffee,
         Palette(Color(0xFFD4A373), Color(0xFF1E1410), Color(0xFF2C1E17), Color(0xFF3B2A21),
             Color(0xFF6B4F3F), Color(0xFFC9B29B), Color(0xFFF3E9DC), dark = true, font = FontFamily.Serif),
     ),
     Rose(
-        "Rose",
+        R.string.appearance_rose,
         Palette(Color(0xFFD63384), Color(0xFFFFF0F6), Color(0xFFFCE1EC), Color(0xFFF8CCDD),
             Color(0xFFF1A7C5), Color(0xFF8C5A70), Color(0xFF3A1027), dark = false),
     ),
 
     /** A theme imported from a file; which one is saved beside it. */
-    Custom("Your theme", null);
+    Custom(R.string.appearance_custom, null);
 
     /** Whether the accent colour can be chosen. */
     val takesAccent: Boolean get() = this in setOf(System, Dark, Light, Black)
 }
 
-enum class Accent(val label: String, val dark: Color, val light: Color) {
-    Green("Green", Color(0xFF1ED760), Color(0xFF128A3E)),
-    Blue("Blue", Color(0xFF4EA8FF), Color(0xFF1765C1)),
-    Purple("Purple", Color(0xFFB98CFF), Color(0xFF6B3FC4)),
-    Pink("Pink", Color(0xFFFF7AB6), Color(0xFFC2185B)),
-    Orange("Orange", Color(0xFFFFA24C), Color(0xFFC25E00)),
-    Red("Red", Color(0xFFFF6B6B), Color(0xFFC62828)),
+enum class Accent(@StringRes val label: Int, val dark: Color, val light: Color) {
+    Green(R.string.accent_green, Color(0xFF1ED760), Color(0xFF128A3E)),
+    Blue(R.string.accent_blue, Color(0xFF4EA8FF), Color(0xFF1765C1)),
+    Purple(R.string.accent_purple, Color(0xFFB98CFF), Color(0xFF6B3FC4)),
+    Pink(R.string.accent_pink, Color(0xFFFF7AB6), Color(0xFFC2185B)),
+    Orange(R.string.accent_orange, Color(0xFFFFA24C), Color(0xFFC25E00)),
+    Red(R.string.accent_red, Color(0xFFFF6B6B), Color(0xFFC62828)),
 }
 
 /** Colours picked from a cover: its most vivid colour and its dominant one. */

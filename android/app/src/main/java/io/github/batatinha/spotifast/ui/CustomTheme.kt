@@ -1,10 +1,17 @@
 package io.github.batatinha.spotifast.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
+import io.github.batatinha.spotifast.R
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** Why a theme file could not be read: a string resource and its format arguments. */
+class ThemeException(@StringRes val text: Int, vararg val args: Any) : IllegalArgumentException()
+
+private fun problem(@StringRes text: Int, vararg args: Any): Nothing = throw ThemeException(text, *args)
 
 /**
  * A theme someone wrote as a small JSON file (see THEMES.md):
@@ -23,26 +30,29 @@ data class CustomTheme(val name: String, val palette: Palette) {
         /** The longest theme file accepted; real ones are a few hundred bytes. */
         const val MAX_BYTES = 16 * 1024
 
-        /** Reads a theme, or throws [IllegalArgumentException] saying what is wrong. */
+        /** The longest theme name accepted (named in R.string.theme_name_too_long). */
+        const val MAX_NAME = 40
+
+        /** Reads a theme, or throws [ThemeException] saying what is wrong. */
         fun parse(text: String): CustomTheme {
-            require(text.length <= MAX_BYTES) { "That theme is too large." }
+            if (text.length > MAX_BYTES) problem(R.string.theme_too_large)
             val json = runCatching { JSONObject(text.trim()) }
-                .getOrElse { throw IllegalArgumentException("That is not a theme file (it is not JSON).") }
+                .getOrElse { problem(R.string.theme_not_json) }
             val name = json.optString("name").trim()
-            require(name.isNotEmpty()) { "The theme needs a \"name\"." }
-            require(name.length <= 40) { "The theme's name is longer than 40 characters." }
+            if (name.isEmpty()) problem(R.string.theme_needs_name)
+            if (name.length > MAX_NAME) problem(R.string.theme_name_too_long)
             val dark = if (json.has("dark")) json.optBoolean("dark", true) else true
             val base = if (dark) DarkBase else LightBase
             fun colour(key: String, fallback: Color): Color {
                 if (!json.has(key)) return fallback
                 return parseColour(json.optString(key))
-                    ?: throw IllegalArgumentException("\"$key\" must be a colour like #1ED760.")
+                    ?: problem(R.string.theme_bad_colour, key)
             }
             val font = when (val f = json.optString("font", "default").lowercase()) {
                 "default", "sans", "" -> null
                 "monospace", "mono" -> FontFamily.Monospace
                 "serif" -> FontFamily.Serif
-                else -> throw IllegalArgumentException("\"font\" must be default, monospace or serif, not \"$f\".")
+                else -> problem(R.string.theme_bad_font, f)
             }
             return CustomTheme(
                 name,

@@ -197,7 +197,8 @@ fun parseArtist(o: JSONObject): Collection = Collection(
     id = o.optString("id"),
     uri = o.optString("uri"),
     name = o.optString("name"),
-    subtitle = "Artist",
+    // The screen names the kind in the phone's language.
+    subtitle = "",
     imageUrl = o.optJSONArray("images").imageUrl(),
     kind = Collection.Kind.Artist,
 )

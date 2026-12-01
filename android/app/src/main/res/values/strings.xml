@@ -1,3 +1,177 @@
 <resources>
-    <string name="app_name">Spotifast</string>
+    <string name="app_name" translatable="false">Spotifast</string>
+
+    <!-- Common actions and content descriptions -->
+    <string name="cancel">Cancel</string>
+    <string name="copy">Copy</string>
+    <string name="paste">Paste</string>
+    <string name="done">Done</string>
+    <string name="more">More</string>
+    <string name="clear">Clear</string>
+    <string name="refresh">Refresh</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="play">Play</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="play_or_pause">Play or pause</string>
+    <string name="next">Next</string>
+    <string name="previous">Previous</string>
+    <string name="repeat">Repeat</string>
+
+    <!-- Sign-in -->
+    <string name="setup_tagline">Spotify, light and fast. Playback needs Spotify Premium.</string>
+    <string name="setup_register_title">1. Register Spotifast with Spotify</string>
+    <string name="setup_register_help">In the Spotify developer dashboard (developer.spotify.com/dashboard), choose Create app, tick Web API, and add this redirect URI:</string>
+    <string name="setup_same_client_id">Already use Spotifast on a computer? The same Client ID works here.</string>
+    <string name="setup_paste_title">2. Paste the Client ID</string>
+    <string name="client_id" translatable="false">Client ID</string>
+    <string name="sign_in">Sign in with Spotify</string>
+    <string name="waiting_for_browser">Waiting for Spotify in the browser…</string>
+    <string name="waiting_for_playback">Waiting for playback approval…</string>
+    <string name="connecting_playback">Connecting playback…</string>
+    <string name="sign_in_channel">Signing in</string>
+    <string name="sign_in_notification_title">Signing in to Spotify</string>
+    <string name="sign_in_notification_text">Finish in the browser, then come back.</string>
+
+    <!-- Tabs -->
+    <string name="tab_library">Library</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_stats">Stats</string>
+
+    <!-- Library -->
+    <string name="your_library">Your Library</string>
+    <string name="filter_library">Filter the library</string>
+    <string name="filter_library_hint">Filter playlists and albums</string>
+    <string name="transfer_here">Play what\'s on my other device here</string>
+    <string name="theme">Theme</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nothing_matches">Nothing matches.</string>
+    <string name="liked_songs">Liked Songs</string>
+    <string name="liked_songs_subtitle">Your saved songs</string>
+    <string name="playback_setup_title">Play music on this phone</string>
+    <string name="playback_setup_text">Approve playback once in the browser. This phone then shows up in Spotify Connect as Spotifast.</string>
+    <string name="playback_setup_button">Set up playback here</string>
+    <string name="set_up_playback_first">Set up playback on this phone first.</string>
+
+    <!-- Collections and search -->
+    <string name="artist">Artist</string>
+    <string name="artists">Artists</string>
+    <string name="songs">Songs</string>
+    <string name="albums">Albums</string>
+    <string name="playlists">Playlists</string>
+    <string name="filter_songs">Filter the songs</string>
+    <string name="filter_songs_hint">Filter by title, artist or album</string>
+    <string name="search_hint">What do you want to listen to?</string>
+
+    <!-- Sorting and filtering -->
+    <string name="show_all">All</string>
+    <string name="show_mine">By you</string>
+    <string name="sort_library_recent">Recently added</string>
+    <string name="sort_library_played">Recently played</string>
+    <string name="sort_name">Name (A–Z)</string>
+    <string name="sort_name_desc">Name (Z–A)</string>
+    <string name="sort_creator">Creator</string>
+    <string name="sort_most_songs">Most songs</string>
+    <string name="sort_fewest_songs">Fewest songs</string>
+    <string name="sort_default">Default order</string>
+    <string name="sort_added_new">Recently added</string>
+    <string name="sort_added_old">Oldest added</string>
+    <string name="sort_title">Title (A–Z)</string>
+    <string name="sort_artist">Artist (A–Z)</string>
+    <string name="sort_album">Album (A–Z)</string>
+    <string name="sort_shortest">Shortest first</string>
+    <string name="sort_longest">Longest first</string>
+    <string name="sort_newest">Newest releases</string>
+    <string name="sort_oldest">Oldest releases</string>
+    <string name="sort_popular">Most popular</string>
+    <string name="length_any">Any length</string>
+    <string name="length_brief">Under 3 min</string>
+    <string name="length_medium">3–5 min</string>
+    <string name="length_lengthy">Over 5 min</string>
+    <string name="hide_explicit">Hide explicit</string>
+    <string name="clear_filters">Clear filters</string>
+    <string name="no_songs_match">No songs match these filters.</string>
+    <string name="loading_songs">Loading %1$d of %2$d…</string>
+    <string name="shown_of_total">%1$d of %2$d</string>
+    <plurals name="song_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+
+    <!-- Stats -->
+    <string name="your_stats">Your stats</string>
+    <string name="period_week">Last 7 days</string>
+    <string name="period_month">Last 4 weeks</string>
+    <string name="period_half_year">Last 6 months</string>
+    <string name="period_year">Past year</string>
+    <string name="choose_period">Choose a period</string>
+    <plurals name="play_count">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+    <plurals name="top_songs_count">
+        <item quantity="one">%d of your top songs</item>
+        <item quantity="other">%d of your top songs</item>
+    </plurals>
+    <string name="duration_hours_minutes">%1$d h %2$d min</string>
+    <string name="duration_minutes">%d min</string>
+    <string name="stats_empty">Nothing played in this period yet.</string>
+    <string name="stats_source_week">Counted from songs played in Spotifast on this phone, and the plays Spotify reports from your other devices. Spotify shows apps only its last 50, so open Spotifast now and then to keep them all.</string>
+    <string name="stats_source_albums">Ranked from your top 50 songs: Spotify has no album ranking.</string>
+    <string name="stats_source_spotify">Ranked by Spotify from your listening on all your devices.</string>
+    <string name="spotify_unreachable">Spotify could not be reached: showing only the plays saved on this phone.</string>
+
+    <!-- Now playing -->
+    <string name="playing_from">Playing from %s</string>
+    <string name="now_playing">Now playing</string>
+    <string name="nothing_playing">Nothing playing</string>
+
+    <!-- Themes -->
+    <string name="your_themes">Your themes</string>
+    <string name="remove_theme">Remove %s</string>
+    <string name="accent_colour">Accent colour</string>
+    <string name="make_your_own">Make your own</string>
+    <string name="make_your_own_help">Import a theme file, paste one you copied, or copy this theme to start from it. THEMES.md on GitHub explains the format.</string>
+    <string name="import_file">Import file</string>
+    <string name="theme_unreadable_file">Could not read that file.</string>
+    <string name="theme_added">Theme added.</string>
+    <string name="clipboard_empty">The clipboard is empty.</string>
+    <string name="theme_copied">Copied this theme as JSON.</string>
+    <string name="my_theme_name">My %s</string>
+    <string name="theme_too_large">That theme is too large.</string>
+    <string name="theme_not_json">That is not a theme file (it is not JSON).</string>
+    <string name="theme_needs_name">The theme needs a \"name\".</string>
+    <string name="theme_name_too_long">The theme\'s name is longer than 40 characters.</string>
+    <string name="theme_bad_colour">\"%s\" must be a colour like #1ED760.</string>
+    <string name="theme_bad_font">\"font\" must be default, monospace or serif, not \"%s\".</string>
+
+    <string name="appearance_system">Same as the phone</string>
+    <string name="appearance_dark">Dark</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_black">Black (AMOLED)</string>
+    <string name="appearance_dynamic">Dynamic (from the cover)</string>
+    <string name="appearance_eighties">80s synthwave</string>
+    <string name="appearance_nineties">90s vaporwave</string>
+    <string name="appearance_terminal">Terminal</string>
+    <string name="appearance_coffee">Coffee</string>
+    <string name="appearance_rose">Rose</string>
+    <string name="appearance_custom">Your theme</string>
+    <!-- Names of well-known themes, kept as they are in every language. -->
+    <string name="appearance_mocha" translatable="false">Catppuccin Mocha</string>
+    <string name="appearance_latte" translatable="false">Catppuccin Latte</string>
+    <string name="appearance_dracula" translatable="false">Dracula</string>
+    <string name="appearance_nord" translatable="false">Nord</string>
+    <string name="appearance_gruvbox" translatable="false">Gruvbox</string>
+    <string name="appearance_fluent" translatable="false">Fluent</string>
+    <string name="appearance_comfy" translatable="false">Comfy</string>
+    <string name="appearance_throwback" translatable="false">Throwback</string>
+    <string name="appearance_cyberpunk" translatable="false">Cyberpunk</string>
+
+    <string name="accent_green">Green</string>
+    <string name="accent_blue">Blue</string>
+    <string name="accent_purple">Purple</string>
+    <string name="accent_pink">Pink</string>
+    <string name="accent_orange">Orange</string>
+    <string name="accent_red">Red</string>
 </resources>

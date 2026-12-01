@@ -1,43 +1,50 @@
 package io.github.batatinha.spotifast
 
+import androidx.annotation.StringRes
+
 /**
  * Sorting and filtering the library and song lists. All of it happens on
  * the phone over what Spotify already sent: the Web API takes no sort
  * parameters for playlists, saved albums or playlist items.
  */
 
-enum class LibrarySort(val label: String) {
+enum class LibrarySort(@StringRes val label: Int) {
     /** Spotify's library order: what you added, followed or made last first. */
-    Recent("Recently added"),
-    Played("Recently played"),
-    Name("Name (A–Z)"),
-    NameDesc("Name (Z–A)"),
-    Creator("Creator"),
-    MostSongs("Most songs"),
-    FewestSongs("Fewest songs"),
+    Recent(R.string.sort_library_recent),
+    Played(R.string.sort_library_played),
+    Name(R.string.sort_name),
+    NameDesc(R.string.sort_name_desc),
+    Creator(R.string.sort_creator),
+    MostSongs(R.string.sort_most_songs),
+    FewestSongs(R.string.sort_fewest_songs),
 }
 
-enum class LibraryShow(val label: String) { All("All"), Playlists("Playlists"), Albums("Albums"), Mine("By you") }
-
-enum class SongSort(val label: String) {
-    Default("Default order"),
-    AddedNew("Recently added"),
-    AddedOld("Oldest added"),
-    Title("Title (A–Z)"),
-    Artist("Artist (A–Z)"),
-    Album("Album (A–Z)"),
-    Shortest("Shortest first"),
-    Longest("Longest first"),
-    Newest("Newest releases"),
-    Oldest("Oldest releases"),
-    Popular("Most popular"),
+enum class LibraryShow(@StringRes val label: Int) {
+    All(R.string.show_all),
+    Playlists(R.string.playlists),
+    Albums(R.string.albums),
+    Mine(R.string.show_mine),
 }
 
-enum class LengthFilter(val label: String, val range: LongRange) {
-    Any("Any length", 0L..kotlin.Long.MAX_VALUE),
-    Brief("Under 3 min", 0L until 180_000L),
-    Medium("3–5 min", 180_000L..300_000L),
-    Lengthy("Over 5 min", 300_001L..kotlin.Long.MAX_VALUE),
+enum class SongSort(@StringRes val label: Int) {
+    Default(R.string.sort_default),
+    AddedNew(R.string.sort_added_new),
+    AddedOld(R.string.sort_added_old),
+    Title(R.string.sort_title),
+    Artist(R.string.sort_artist),
+    Album(R.string.sort_album),
+    Shortest(R.string.sort_shortest),
+    Longest(R.string.sort_longest),
+    Newest(R.string.sort_newest),
+    Oldest(R.string.sort_oldest),
+    Popular(R.string.sort_popular),
+}
+
+enum class LengthFilter(@StringRes val label: Int, val range: LongRange) {
+    Any(R.string.length_any, 0L..kotlin.Long.MAX_VALUE),
+    Brief(R.string.length_brief, 0L until 180_000L),
+    Medium(R.string.length_medium, 180_000L..300_000L),
+    Lengthy(R.string.length_lengthy, 300_001L..kotlin.Long.MAX_VALUE),
 }
 
 data class SongFilter(

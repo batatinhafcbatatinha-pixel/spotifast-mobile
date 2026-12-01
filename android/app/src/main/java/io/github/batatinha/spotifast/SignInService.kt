@@ -27,13 +27,13 @@ class SignInService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Signing in", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL, getString(R.string.sign_in_channel), NotificationManager.IMPORTANCE_LOW),
             )
         }
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Signing in to Spotify")
-            .setContentText("Finish in the browser, then come back.")
+            .setContentTitle(getString(R.string.sign_in_notification_title))
+            .setContentText(getString(R.string.sign_in_notification_text))
             .setOngoing(true)
             .setSilent(true)
             .build()

@@ -43,11 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.batatinha.spotifast.AppViewModel
+import io.github.batatinha.spotifast.R
 
 private fun time(ms: Long): String {
     val seconds = ms / 1000
@@ -70,10 +72,14 @@ fun NowPlayingScreen(vm: AppViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.showNowPlaying = false }) {
-                Icon(Icons.Default.KeyboardArrowDown, "Close")
+                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.close))
             }
             Text(
-                if (state.activeClient.isNotEmpty()) "Playing from ${state.activeClient}" else "Now playing",
+                if (state.activeClient.isNotEmpty()) {
+                    stringResource(R.string.playing_from, state.activeClient)
+                } else {
+                    stringResource(R.string.now_playing)
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -93,7 +99,7 @@ fun NowPlayingScreen(vm: AppViewModel) {
         }
         Spacer(Modifier.height(28.dp))
         Text(
-            track?.title ?: "Nothing playing",
+            track?.title ?: stringResource(R.string.nothing_playing),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -136,10 +142,10 @@ fun NowPlayingScreen(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.setShuffle(!state.shuffle) }) {
-                Icon(Icons.Default.Shuffle, "Shuffle", tint = if (state.shuffle) Green else Muted)
+                Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle), tint = if (state.shuffle) Green else Muted)
             }
             IconButton(onClick = vm::previous, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(36.dp))
+                Icon(Icons.Default.SkipPrevious, stringResource(R.string.previous), Modifier.size(36.dp))
             }
             FilledIconButton(onClick = vm::toggle, modifier = Modifier.size(72.dp)) {
                 if (state.loading) {
@@ -147,18 +153,18 @@ fun NowPlayingScreen(vm: AppViewModel) {
                 } else {
                     Icon(
                         if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        "Play or pause",
+                        stringResource(R.string.play_or_pause),
                         Modifier.size(40.dp),
                     )
                 }
             }
             IconButton(onClick = vm::next, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.SkipNext, "Next", Modifier.size(36.dp))
+                Icon(Icons.Default.SkipNext, stringResource(R.string.next), Modifier.size(36.dp))
             }
             IconButton(onClick = vm::cycleRepeat) {
                 Icon(
                     if (state.repeat == "track") Icons.Default.RepeatOne else Icons.Default.Repeat,
-                    "Repeat",
+                    stringResource(R.string.repeat),
                     tint = if (state.repeat == "off") Muted else Green,
                 )
             }

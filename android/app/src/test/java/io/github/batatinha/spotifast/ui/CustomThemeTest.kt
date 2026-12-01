@@ -2,6 +2,7 @@ package io.github.batatinha.spotifast.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import io.github.batatinha.spotifast.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -59,12 +60,14 @@ class CustomThemeTest {
 
     @Test
     fun problems_are_explained() {
-        fun problem(text: String) = assertThrows(IllegalArgumentException::class.java) { CustomTheme.parse(text) }.message
-        assertEquals("That is not a theme file (it is not JSON).", problem("hello"))
-        assertEquals("The theme needs a \"name\".", problem("""{"accent": "#FFFFFF"}"""))
-        assertEquals("\"accent\" must be a colour like #1ED760.", problem("""{"name": "x", "accent": "green"}"""))
-        assertTrue(problem("""{"name": "x", "font": "comic"}""")!!.startsWith("\"font\""))
-        assertEquals("That theme is too large.", problem(" ".repeat(CustomTheme.MAX_BYTES + 1)))
+        fun problem(text: String) = assertThrows(ThemeException::class.java) { CustomTheme.parse(text) }
+            .let { listOf<Any>(it.text) + it.args }
+        assertEquals(listOf(R.string.theme_not_json), problem("hello"))
+        assertEquals(listOf(R.string.theme_needs_name), problem("""{"accent": "#FFFFFF"}"""))
+        assertEquals(listOf(R.string.theme_name_too_long), problem("""{"name": "${"x".repeat(41)}"}"""))
+        assertEquals(listOf(R.string.theme_bad_colour, "accent"), problem("""{"name": "x", "accent": "green"}"""))
+        assertEquals(listOf(R.string.theme_bad_font, "comic"), problem("""{"name": "x", "font": "comic"}"""))
+        assertEquals(listOf(R.string.theme_too_large), problem(" ".repeat(CustomTheme.MAX_BYTES + 1)))
     }
 
     @Test

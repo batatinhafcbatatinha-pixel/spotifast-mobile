@@ -1,5 +1,7 @@
 package io.github.batatinha.spotifast
 
+import androidx.annotation.StringRes
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,14 +14,18 @@ import org.json.JSONObject
  * are counted from the plays this phone has heard ([PlayLog]) together with
  * the last 50 plays Spotify reports for the account's other devices.
  */
-enum class StatsPeriod(val label: String, val range: String?) {
-    Week("Last 7 days", null),
-    Month("Last 4 weeks", "short_term"),
-    HalfYear("Last 6 months", "medium_term"),
-    Year("Past year", "long_term"),
+enum class StatsPeriod(@StringRes val label: Int, val range: String?) {
+    Week(R.string.period_week, null),
+    Month(R.string.period_month, "short_term"),
+    HalfYear(R.string.period_half_year, "medium_term"),
+    Year(R.string.period_year, "long_term"),
 }
 
-enum class StatsKind(val label: String) { Artists("Artists"), Songs("Songs"), Albums("Albums") }
+enum class StatsKind(@StringRes val label: Int) {
+    Artists(R.string.artists),
+    Songs(R.string.songs),
+    Albums(R.string.albums),
+}
 
 data class RankedSong(val song: Song, val plays: Int? = null)
 
@@ -230,7 +236,8 @@ fun statsFromPlays(plays: List<Play>, since: Long, known: List<Collection> = emp
                 id = if (uri.isEmpty()) "" else artistId(uri),
                 uri = uri,
                 name = credit.name,
-                subtitle = "Artist",
+                // The screen names the kind in the phone's language.
+                subtitle = "",
                 imageUrl = null,
                 kind = Collection.Kind.Artist,
             )

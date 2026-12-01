@@ -116,8 +116,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importTheme(text: String): String? {
         val theme = try {
             io.github.batatinha.spotifast.ui.CustomTheme.parse(text)
-        } catch (e: IllegalArgumentException) {
-            return e.message
+        } catch (e: io.github.batatinha.spotifast.ui.ThemeException) {
+            return text(e.text, *e.args)
         }
         customThemes = customThemes.filterNot { it.name == theme.name } + theme
         prefs.edit().putString("custom_themes", io.github.batatinha.spotifast.ui.CustomTheme.store(customThemes)).apply()
@@ -194,8 +194,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         get() = Collection(
             id = "liked",
             uri = "spotify:user:${userId ?: "me"}:collection",
-            name = "Liked Songs",
-            subtitle = "Your saved songs",
+            // The screen names it in the phone's language.
+            name = "",
+            subtitle = "",
             imageUrl = null,
             kind = Collection.Kind.Liked,
         )
@@ -219,6 +220,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun text(@androidx.annotation.StringRes id: Int, vararg args: Any): String =
+        getApplication<Application>().getString(id, *args)
+
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
     private suspend fun refreshStatus() {
@@ -233,18 +237,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- Sign-in -----
 
-    fun signIn(clientId: String) = login("Waiting for Spotify in the browser…") {
+    fun signIn(clientId: String) = login(text(R.string.waiting_for_browser)) {
         io { Native.beginWebLogin(clientId.trim()) }
     }.also { it.invokeOnCompletion { viewModelScope.launch { if (status.webSignedIn) loadLibrary() } } }
 
     fun setUpPlayback() = login(
-        "Waiting for playback approval…",
+        text(R.string.waiting_for_playback),
         // Connecting runs while the browser may still be in front, so it
         // stays inside the sign-in's foreground service.
         after = {
             refreshStatus()
             if (status.playbackSignedIn) {
-                busy = "Connecting playback…"
+                busy = text(R.string.connecting_playback)
                 try {
                     io { Native.connect(deviceName) }
                 } catch (e: Exception) {
@@ -395,7 +399,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 stats[period] = when (val range = period.range) {
                     null -> {
                         val weekAgo = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
-                        if (readRecentlyPlayed() == null) error = "Spotify could not be reached: showing only the plays saved on this phone."
+                        if (readRecentlyPlayed() == null) error = text(R.string.spotify_unreachable)
                         // Spotify's four-week ranking lends the artists their pictures.
                         val known = stats[StatsPeriod.Month]?.artists?.map { it.collection }
                             ?: runCatching { Spotify.topArtists("short_term") }.getOrDefault(emptyList())
@@ -432,7 +436,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun ensureConnected() {
         if (!player.connected) {
-            busy = "Connecting playback…"
+            busy = text(R.string.connecting_playback)
             try {
                 io { Native.connect(deviceName) }
             } finally {
@@ -512,7 +516,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays [shown] as a list of songs, in the order on screen, from [index]. */
     private fun playList(shown: List<Song>, index: Int?, shuffle: Boolean = false) {
         if (!status.playbackSignedIn) {
-            error = "Set up playback on this phone first."
+            error = text(R.string.set_up_playback_first)
             return
         }
         val playable = shown.filter { it.playable }
@@ -533,7 +537,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays [song] within [collection], or on its own when there is none. */
     fun play(collection: Collection?, song: Song?, shuffle: Boolean = false) {
         if (!status.playbackSignedIn) {
-            error = "Set up playback on this phone first."
+            error = text(R.string.set_up_playback_first)
             return
         }
         val command = JSONObject().put("cmd", "load").put("shuffle", shuffle)
