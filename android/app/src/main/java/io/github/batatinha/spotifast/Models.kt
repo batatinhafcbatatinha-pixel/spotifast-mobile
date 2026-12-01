@@ -73,6 +73,9 @@ data class NowPlaying(
     val album: String,
     val artUrl: String?,
     val durationMs: Long,
+    /** Each artist's URI, in the order of [artists]; empty when not known. */
+    val artistUris: List<String> = emptyList(),
+    val artistNames: List<String> = emptyList(),
 )
 
 data class PlayerState(
@@ -88,8 +91,8 @@ data class PlayerState(
     val error: String? = null,
 ) {
     /** The position now, carried forward from the last report while playing. */
-    fun positionNow(): Long {
-        val elapsed = if (playing) System.currentTimeMillis() - positionAt else 0
+    fun positionNow(now: Long = System.currentTimeMillis()): Long {
+        val elapsed = if (playing) now - positionAt else 0
         val position = positionMs + elapsed.coerceAtLeast(0)
         return track?.let { position.coerceAtMost(it.durationMs) } ?: position
     }
@@ -112,6 +115,8 @@ data class PlayerState(
                         album = it.optString("album"),
                         artUrl = it.optStringOrNull("art_url"),
                         durationMs = it.optLong("duration_ms"),
+                        artistUris = it.optJSONArray("artist_uris").strings(),
+                        artistNames = it.optJSONArray("artists").strings(),
                     )
                 },
                 shuffle = o.optBoolean("shuffle"),

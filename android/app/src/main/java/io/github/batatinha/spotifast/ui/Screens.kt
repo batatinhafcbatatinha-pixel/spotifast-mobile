@@ -108,6 +108,13 @@ import io.github.batatinha.spotifast.AppViewModel
 import io.github.batatinha.spotifast.Collection
 import io.github.batatinha.spotifast.Song
 import io.github.batatinha.spotifast.Tab
+import io.github.batatinha.spotifast.StatsKind
+import io.github.batatinha.spotifast.StatsPeriod
+import io.github.batatinha.spotifast.ListeningStats
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AssistChip
 
 const val REDIRECT_URI = "http://127.0.0.1:8989/login"
 
@@ -243,6 +250,12 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
                         icon = { Icon(Icons.Default.Search, null) },
                         label = { Text("Search") },
                     )
+                    NavigationBarItem(
+                        selected = vm.tab == Tab.Stats && vm.stack.isEmpty(),
+                        onClick = { vm.stack.clear(); vm.tab = Tab.Stats },
+                        icon = { Icon(Icons.Default.BarChart, null) },
+                        label = { Text("Stats") },
+                    )
                 }
             }
         },
@@ -252,6 +265,7 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
             when {
                 open != null -> CollectionScreen(vm, open)
                 vm.tab == Tab.Library -> LibraryScreen(vm)
+                vm.tab == Tab.Stats -> StatsScreen(vm)
                 else -> SearchScreen(vm)
             }
         }
@@ -566,6 +580,197 @@ private fun SearchScreen(vm: AppViewModel) {
             if (r.playlists.isNotEmpty()) {
                 item { SectionTitle("Playlists") }
                 itemsIndexed(r.playlists, key = { i, _ -> "p$i" }) { _, it -> CollectionRow(it) { vm.open(it) } }
+            }
+        }
+    }
+}
+
+// ----- Stats -----
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StatsScreen(vm: AppViewModel) {
+    LaunchedEffect(vm.statsPeriod) { vm.loadStats() }
+    val playing by remember { derivedStateOf { vm.player.track?.uri } }
+    val period = vm.statsPeriod
+    val stats = vm.stats[period]
+    Column {
+        TopAppBar(
+            title = { Text("Your stats", fontWeight = FontWeight.Bold) },
+            actions = {
+                IconButton(onClick = { vm.loadStats(force = true) }) { Icon(Icons.Default.Refresh, "Refresh") }
+            },
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PeriodSelect(period, vm::showStats)
+            StatsKind.entries.forEach { kind ->
+                FilterChip(selected = kind == vm.statsKind, onClick = { vm.statsKind = kind }, label = { Text(kind.label) })
+            }
+        }
+        if (vm.statsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        LazyColumn(Modifier.fillMaxSize()) {
+            item { StatsNote(period, vm.statsKind, stats) }
+            if (stats == null) return@LazyColumn
+            when (vm.statsKind) {
+                StatsKind.Artists -> itemsIndexed(stats.artists, key = { i, _ -> "a$i" }) { i, ranked ->
+                    val artist = ranked.collection
+                    RankedRow(
+                        rank = i + 1,
+                        imageUrl = artist.imageUrl,
+                        round = true,
+                        title = artist.name,
+                        subtitle = playCount(ranked.plays) ?: "Artist",
+                        onClick = if (artist.id.isNotEmpty()) ({ vm.open(artist) }) else null,
+                    )
+                }
+                StatsKind.Songs -> {
+                    val songs = stats.songs.map { it.song }
+                    itemsIndexed(stats.songs, key = { i, _ -> "s$i" }) { i, ranked ->
+                        val song = ranked.song
+                        RankedRow(
+                            rank = i + 1,
+                            imageUrl = song.imageUrl,
+                            title = song.name,
+                            subtitle = listOfNotNull(song.artists.ifEmpty { null }, playCount(ranked.plays)).joinToString(" · "),
+                            current = song.uri == playing,
+                            onClick = { vm.playRanked(songs, i) },
+                            onQueue = { vm.queue(song) },
+                        )
+                    }
+                }
+                StatsKind.Albums -> itemsIndexed(stats.albums, key = { i, _ -> "l$i" }) { i, ranked ->
+                    val album = ranked.collection
+                    val detail = playCount(ranked.plays)
+                        ?: if (ranked.songs == 1) "1 of your top songs" else "${ranked.songs} of your top songs"
+                    RankedRow(
+                        rank = i + 1,
+                        imageUrl = album.imageUrl,
+                        title = album.name,
+                        subtitle = listOfNotNull(album.subtitle.ifEmpty { null }, detail).joinToString(" · "),
+                        onClick = if (album.id.isNotEmpty()) ({ vm.open(album) }) else null,
+                    )
+                }
+            }
+            val empty = when (vm.statsKind) {
+                StatsKind.Artists -> stats.artists.isEmpty()
+                StatsKind.Songs -> stats.songs.isEmpty()
+                StatsKind.Albums -> stats.albums.isEmpty()
+            }
+            if (empty && !vm.statsLoading) item { EmptyNote("Nothing played in this period yet.") }
+        }
+    }
+}
+
+private fun playCount(plays: Int?): String? = when (plays) {
+    null -> null
+    1 -> "1 play"
+    else -> "$plays plays"
+}
+
+/** The period picked from a menu, so the kinds of ranking keep the row. */
+@Composable
+private fun PeriodSelect(selected: StatsPeriod, onPick: (StatsPeriod) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(selected.label) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, "Choose a period") },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            StatsPeriod.entries.forEach { period ->
+                DropdownMenuItem(
+                    text = { Text(period.label) },
+                    onClick = { open = false; onPick(period) },
+                    trailingIcon = if (period == selected) ({ Icon(Icons.Default.Check, null) }) else null,
+                )
+            }
+        }
+    }
+}
+
+/** Where the period's numbers come from, and its totals when they are counted. */
+@Composable
+private fun StatsNote(period: StatsPeriod, kind: StatsKind, stats: ListeningStats?) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val plays = stats?.plays
+        val minutes = stats?.minutes
+        if (plays != null && minutes != null) {
+            Text(
+                "${playCount(plays) ?: ""} · ${if (minutes >= 120) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"}",
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        val source = when {
+            period == StatsPeriod.Week ->
+                "Counted from songs played in Spotifast on this phone, and the plays Spotify reports from your other devices. " +
+                    "Spotify shows apps only its last 50, so open Spotifast now and then to keep them all."
+            kind == StatsKind.Albums ->
+                "Ranked from your top 50 songs: Spotify has no album ranking."
+            else -> "Ranked by Spotify from your listening on all your devices."
+        }
+        Text(source, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun RankedRow(
+    rank: Int,
+    imageUrl: String?,
+    title: String,
+    subtitle: String,
+    round: Boolean = false,
+    current: Boolean = false,
+    onClick: (() -> Unit)?,
+    onQueue: (() -> Unit)? = null,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
+            .padding(start = 8.dp, end = if (onQueue == null) 16.dp else 0.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "$rank",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.width(28.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Cover(imageUrl, 48.dp, round = round)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = if (current) Green else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onQueue != null) {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Muted) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Add to queue") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
+                        onClick = { menu = false; onQueue() },
+                    )
+                }
             }
         }
     }

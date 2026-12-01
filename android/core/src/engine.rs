@@ -33,6 +33,8 @@ pub struct Track {
     uri: String,
     title: String,
     artists: Vec<String>,
+    /// The artists' URIs, in the order of `artists`; empty for a local file.
+    artist_uris: Vec<String>,
     album: String,
     art_url: Option<String>,
     duration_ms: u32,
@@ -438,15 +440,20 @@ fn apply_event(state: &mut State, event: PlayerEvent) {
 }
 
 fn track(item: &AudioItem) -> Track {
-    let (artists, album) = match &item.unique_fields {
+    let (artists, artist_uris, album) = match &item.unique_fields {
         UniqueFields::Track { artists, album, .. } => (
             artists.iter().map(|artist| artist.name.clone()).collect(),
+            artists.iter().map(|artist| artist.id.to_uri()).collect(),
             album.clone(),
         ),
-        UniqueFields::Episode { show_name, .. } => (vec![show_name.clone()], show_name.clone()),
-        UniqueFields::Local { artists, album, .. } => {
-            (artists.iter().cloned().collect(), album.clone().unwrap_or_default())
+        UniqueFields::Episode { show_name, .. } => {
+            (vec![show_name.clone()], Vec::new(), show_name.clone())
         }
+        UniqueFields::Local { artists, album, .. } => (
+            artists.iter().cloned().collect(),
+            Vec::new(),
+            album.clone().unwrap_or_default(),
+        ),
     };
     let art_url = item
         .covers
@@ -457,6 +464,7 @@ fn track(item: &AudioItem) -> Track {
         uri: item.uri.to_string(),
         title: item.name.clone(),
         artists,
+        artist_uris,
         album,
         art_url,
         duration_ms: item.duration_ms,

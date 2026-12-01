@@ -45,6 +45,14 @@ android/
   80s synthwave, 90s vaporwave, Terminal, Cyberpunk, Coffee and Rose;
   and your own, imported from a JSON file or pasted (see
   [THEMES.md](../THEMES.md))
+- Stats: your most played artists, songs and albums over the last 7 days,
+  4 weeks, 6 months and year. Spotify ranks the last three; it has no
+  album ranking, so albums are ranked from your top songs. The last 7 days
+  are counted from the songs played on this phone and the plays Spotify
+  reports from your other devices, kept in the app's private files and
+  deleted on sign-out. Spotify tells apps only its last 50 plays, read each
+  time the app or the Stats tab opens, so plays elsewhere are all counted
+  when the app is opened at least every 50 songs
 - Small and constant on storage: no audio or image cache on disk
 
 Not yet: offline downloads (librespot cannot), lyrics, podcasts browsing,

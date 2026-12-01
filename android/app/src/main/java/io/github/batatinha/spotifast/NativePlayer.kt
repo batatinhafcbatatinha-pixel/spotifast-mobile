@@ -43,6 +43,9 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
         override fun run() {
             io.execute {
                 val json = runCatching { Native.playerState() }.getOrNull()
+                // Every report, changed or not: listening time is counted
+                // between them, in the background too.
+                if (json != null) runCatching { PlayLog.observe(PlayerState.parse(json)) }
                 if (json != null && json != lastJson) {
                     handler.post {
                         lastJson = json

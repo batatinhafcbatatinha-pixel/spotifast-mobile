@@ -12,6 +12,8 @@ import java.net.URLEncoder
 fun remainingOffsets(entriesRead: Int, total: Int, limit: Int): List<Int> =
     if (entriesRead <= 0) emptyList() else (entriesRead until total step limit).toList()
 
+data class RecentlyPlayed(val plays: List<Play>, val contexts: Map<String, String>)
+
 /** The Web API calls the interface makes, through the Rust core. */
 object Spotify {
     private suspend fun get(path: String): JSONObject = withContext(Dispatchers.IO) {
@@ -95,18 +97,29 @@ object Spotify {
     private const val PARALLEL_PAGES = 4
 
     /**
-     * When each playlist, album or artist was last played from, by URI, out
-     * of the last 50 plays: all the history Spotify keeps for apps.
+     * The last 50 plays, all the history Spotify keeps for apps: each one,
+     * and when each playlist, album or artist was last played from, by URI.
      */
-    suspend fun recentlyPlayedContexts(): Map<String, String> {
+    suspend fun recentlyPlayed(): RecentlyPlayed {
+        val items = get("/me/player/recently-played?limit=50").optJSONArray("items").objects()
         val played = mutableMapOf<String, String>()
-        get("/me/player/recently-played?limit=50").optJSONArray("items").objects().forEach { play ->
+        items.forEach { play ->
             val uri = play.optJSONObject("context")?.optStringOrNull("uri") ?: return@forEach
             val at = play.optString("played_at")
             if (at > (played[uri] ?: "")) played[uri] = at
         }
-        return played
+        return RecentlyPlayed(items.mapNotNull(Play::fromRecent), played)
     }
+
+    /** Spotify's ranking of the account's artists over [range] (`short_term` and so on). */
+    suspend fun topArtists(range: String): List<Collection> =
+        get("/me/top/artists?time_range=$range&limit=50").optJSONArray("items").objects().map(::parseArtist)
+
+    /** Spotify's ranking of the account's songs over [range], each with its album. */
+    suspend fun topSongs(range: String): List<Pair<Song, Collection?>> =
+        get("/me/top/tracks?time_range=$range&limit=50").optJSONArray("items").objects().mapNotNull { track ->
+            parseSong(track)?.let { song -> song to track.optJSONObject("album")?.let(::parseAlbum) }
+        }
 
     suspend fun albumSongs(id: String): List<Song> {
         val album = get("/albums/$id")
