@@ -58,15 +58,29 @@ enum Spotify {
         }
     }
 
-    /// When each playlist or album was last played from, out of the last 50 plays.
-    static func recentlyPlayedContexts() async throws -> [String: String] {
+    /// The last 50 plays, all the history Spotify keeps for apps: each one,
+    /// and when each playlist or album was last played from, by URI.
+    static func recentlyPlayed() async throws -> (plays: [Play], contexts: [String: String]) {
+        let items = try await get("/me/player/recently-played?limit=50").objects("items")
         var played: [String: String] = [:]
-        for play in try await get("/me/player/recently-played?limit=50").objects("items") {
+        for play in items {
             guard let uri = play.object("context")?.string("uri") else { continue }
             let at = play.text("played_at")
             if at > (played[uri] ?? "") { played[uri] = at }
         }
-        return played
+        return (items.compactMap(Play.fromRecent), played)
+    }
+
+    /// Spotify's ranking of the account's artists over `range` (`short_term` and so on).
+    static func topArtists(_ range: String) async throws -> [MusicList] {
+        try await get("/me/top/artists?time_range=\(range)&limit=50").objects("items").map(parseArtist)
+    }
+
+    /// Spotify's ranking of the account's songs over `range`, each with its album.
+    static func topSongs(_ range: String) async throws -> [(Song, MusicList?)] {
+        try await get("/me/top/tracks?time_range=\(range)&limit=50").objects("items").compactMap { track in
+            parseSong(track).map { ($0, track.object("album").map(parseAlbum)) }
+        }
     }
 
     static func albumSongs(_ id: String) async throws -> [Song] {

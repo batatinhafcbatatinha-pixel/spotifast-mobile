@@ -139,6 +139,7 @@ struct MainView: View {
                     switch app.tab {
                     case .library: LibraryView()
                     case .search: SearchView()
+                    case .stats: StatsView()
                     }
                 }
                 .navigationDestination(for: MusicList.self) { CollectionView(collection: $0) }
@@ -147,13 +148,14 @@ struct MainView: View {
             HStack {
                 tabButton(.library, "Library", "music.note.list")
                 tabButton(.search, "Search", "magnifyingglass")
+                tabButton(.stats, "Stats", "chart.bar")
             }
             .padding(.top, 6)
             .background(p.surface.ignoresSafeArea(edges: .bottom))
         }
     }
 
-    private func tabButton(_ tab: Tab, _ title: String, _ icon: String) -> some View {
+    private func tabButton(_ tab: Tab, _ title: LocalizedStringKey, _ icon: String) -> some View {
         Button {
             app.stack = []
             app.tab = tab
@@ -259,7 +261,7 @@ private struct Chip: View {
 
 private struct FilterField: View {
     @Environment(\.palette) private var p
-    let hint: String
+    let hint: LocalizedStringKey
     @Binding var text: String
 
     var body: some View {
@@ -286,7 +288,7 @@ struct LibraryView: View {
     var body: some View {
         let shown = app.library
         let showLiked = app.libraryShow != .albums && app.libraryShow != .mine &&
-            (app.libraryText.isEmpty || "liked songs".contains(app.libraryText.lowercased()))
+            (app.libraryText.isEmpty || app.liked.name.lowercased().contains(app.libraryText.lowercased()))
         List {
             Section {
                 if filtering {
@@ -432,8 +434,8 @@ struct CollectionView: View {
                     Label(app.songSort.label, systemImage: "arrow.up.arrow.down").font(.subheadline)
                 }
                 Spacer()
-                Text(loading.map { "Loading \($0.0) of \($0.1)…" }
-                    ?? (app.songFilter.active ? "\(shownCount) of \(all.count)" : "\(all.count) songs"))
+                Text(loading.map { String(localized: "Loading \($0.0) of \($0.1)…") }
+                    ?? (app.songFilter.active ? String(localized: "\(shownCount) of \(all.count)") : String(localized: "\(all.count) songs")))
                     .font(.footnote).foregroundStyle(p.muted)
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -450,7 +452,7 @@ struct CollectionView: View {
                             .foregroundStyle(p.text)
                     }
                     if all.contains(where: \.explicit) {
-                        Chip(title: "Hide explicit", selected: app.songFilter.hideExplicit) {
+                        Chip(title: String(localized: "Hide explicit"), selected: app.songFilter.hideExplicit) {
                             app.songFilter.hideExplicit.toggle()
                         }
                     }
@@ -506,7 +508,7 @@ struct SearchView: View {
     }
 
     @ViewBuilder
-    private func results(_ title: String, _ items: [MusicList]) -> some View {
+    private func results(_ title: LocalizedStringKey, _ items: [MusicList]) -> some View {
         if !items.isEmpty {
             Section(title) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, c in
@@ -516,6 +518,172 @@ struct SearchView: View {
             .listRowBackground(p.background)
             .listRowSeparator(.hidden)
         }
+    }
+}
+
+// ----- Stats -----
+
+struct StatsView: View {
+    @EnvironmentObject var app: AppModel
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        let period = app.statsPeriod
+        let stats = app.stats[period]
+        let playing = app.player.track?.uri
+        List {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        // The period is picked from a menu, so the kinds of ranking keep the row.
+                        Menu {
+                            Picker("Period", selection: Binding(get: { app.statsPeriod }, set: { app.showStats($0) })) {
+                                ForEach(StatsPeriod.allCases) { Text($0.label).tag($0) }
+                            }
+                        } label: {
+                            Label(period.label, systemImage: "chevron.down").font(.subheadline)
+                                .labelStyle(TrailingIcon())
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(p.raised, in: Capsule())
+                                .foregroundStyle(p.text)
+                        }
+                        ForEach(StatsKind.allCases) { kind in
+                            Chip(title: kind.label, selected: app.statsKind == kind) { app.statsKind = kind }
+                        }
+                    }
+                }
+                if app.statsLoading { ProgressView().frame(maxWidth: .infinity) }
+                StatsNote(period: period, kind: app.statsKind, stats: stats)
+                if let stats {
+                    switch app.statsKind {
+                    case .artists:
+                        ForEach(Array(stats.artists.enumerated()), id: \.offset) { i, ranked in
+                            let artist = ranked.collection
+                            RankedRow(rank: i + 1, imageUrl: artist.imageUrl, round: true, title: artist.name,
+                                      subtitle: playCount(ranked.plays) ?? String(localized: "Artist"))
+                                .onTapGesture { if !artist.spotifyId.isEmpty { app.open(artist) } }
+                        }
+                    case .songs:
+                        let songs = stats.songs.map(\.song)
+                        ForEach(Array(stats.songs.enumerated()), id: \.offset) { i, ranked in
+                            let song = ranked.song
+                            RankedRow(rank: i + 1, imageUrl: song.imageUrl, title: song.name,
+                                      subtitle: [song.artists.isEmpty ? nil : song.artists, playCount(ranked.plays)]
+                                          .compactMap { $0 }.joined(separator: " · "),
+                                      current: song.uri == playing, onQueue: { app.queue(song) })
+                                .onTapGesture { app.playRanked(songs, from: i) }
+                        }
+                    case .albums:
+                        ForEach(Array(stats.albums.enumerated()), id: \.offset) { i, ranked in
+                            let album = ranked.collection
+                            let detail = playCount(ranked.plays) ?? (ranked.songs == 1
+                                ? String(localized: "1 of your top songs")
+                                : String(localized: "\(ranked.songs) of your top songs"))
+                            RankedRow(rank: i + 1, imageUrl: album.imageUrl, title: album.name,
+                                      subtitle: [album.subtitle.isEmpty ? nil : album.subtitle, detail]
+                                          .compactMap { $0 }.joined(separator: " · "))
+                                .onTapGesture { if !album.spotifyId.isEmpty { app.open(album) } }
+                        }
+                    }
+                    let empty = switch app.statsKind {
+                    case .artists: stats.artists.isEmpty
+                    case .songs: stats.songs.isEmpty
+                    case .albums: stats.albums.isEmpty
+                    }
+                    if empty && !app.statsLoading {
+                        Text("Nothing played in this period yet.").foregroundStyle(p.muted)
+                    }
+                }
+            }
+            .listRowBackground(p.background)
+            .listRowSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(p.background)
+        .navigationTitle("Your stats")
+        .toolbarBackground(p.background, for: .navigationBar)
+        .toolbar {
+            Button { app.loadStats(force: true) } label: { Image(systemName: "arrow.clockwise") }
+                .accessibilityLabel("Refresh")
+        }
+        .task(id: period) { app.loadStats() }
+    }
+}
+
+private struct TrailingIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.title
+            configuration.icon.imageScale(.small)
+        }
+    }
+}
+
+private func playCount(_ plays: Int?) -> String? {
+    guard let plays else { return nil }
+    return plays == 1 ? String(localized: "1 play") : String(localized: "\(plays) plays")
+}
+
+/// Where the period's numbers come from, and its totals when they are counted.
+private struct StatsNote: View {
+    @Environment(\.palette) private var p
+    let period: StatsPeriod
+    let kind: StatsKind
+    let stats: ListeningStats?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let plays = stats?.plays, let minutes = stats?.minutes {
+                let time = minutes >= 120
+                    ? String(localized: "\(minutes / 60) h \(minutes % 60) min")
+                    : String(localized: "\(minutes) min")
+                Text(verbatim: "\(playCount(plays) ?? "") · \(time)").fontWeight(.semibold)
+            }
+            Text(note).font(.footnote).foregroundStyle(p.muted)
+        }
+    }
+
+    private var note: String {
+        if period == .week {
+            return String(localized: "Counted from songs played in Spotifast on this phone, and the plays Spotify reports from your other devices. Spotify shows apps only its last 50, so open Spotifast now and then to keep them all.")
+        }
+        if kind == .albums {
+            return String(localized: "Ranked from your top 50 songs: Spotify has no album ranking.")
+        }
+        return String(localized: "Ranked by Spotify from your listening on all your devices.")
+    }
+}
+
+private struct RankedRow: View {
+    @Environment(\.palette) private var p
+    let rank: Int
+    let imageUrl: String?
+    var round = false
+    let title: String
+    let subtitle: String
+    var current = false
+    var onQueue: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(verbatim: "\(rank)").font(.subheadline.monospacedDigit()).foregroundStyle(p.muted)
+                .frame(minWidth: 24, alignment: .trailing)
+            Cover(url: imageUrl, size: 48, round: round)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).lineLimit(1).foregroundStyle(current ? p.accent : p.text)
+                Text(subtitle).font(.footnote).foregroundStyle(p.muted).lineLimit(1)
+            }
+            Spacer()
+            if let onQueue {
+                Menu {
+                    Button { onQueue() } label: { Label("Add to queue", systemImage: "text.badge.plus") }
+                } label: {
+                    Image(systemName: "ellipsis").foregroundStyle(p.muted).padding(8)
+                }
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -592,14 +760,14 @@ struct NowPlayingView: View {
             VStack(spacing: 16) {
                 HStack {
                     Button { app.showNowPlaying = false } label: { Image(systemName: "chevron.down").font(.title3) }
-                    Text(state.activeClient.isEmpty ? "Now playing" : "Playing from \(state.activeClient)")
+                    Text(state.activeClient.isEmpty ? String(localized: "Now playing") : String(localized: "Playing from \(state.activeClient)"))
                         .font(.subheadline).foregroundStyle(p.muted)
                     Spacer()
                 }
                 Cover(url: track?.artUrl, size: UIScreen.main.bounds.width - 48)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(track?.title ?? "Nothing playing").font(.title2.bold()).lineLimit(1)
+                    Text(track?.title ?? String(localized: "Nothing playing")).font(.title2.bold()).lineLimit(1)
                     Text(track?.artists ?? "").foregroundStyle(p.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

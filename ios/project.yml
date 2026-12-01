@@ -2,6 +2,7 @@
 name: Spotifast
 options:
   bundleIdPrefix: io.github.batatinha
+  developmentLanguage: en
   deploymentTarget:
     iOS: "17.0"
 targets:
@@ -16,6 +17,9 @@ targets:
       path: Spotifast/Info.plist
       properties:
         CFBundleDisplayName: Spotifast
+        # The interface follows the phone's language; any other shows in English.
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, pt, es, fr, de, it]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIBackgroundModes: [audio]

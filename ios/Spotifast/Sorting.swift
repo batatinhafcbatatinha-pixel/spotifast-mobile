@@ -8,13 +8,13 @@ enum LibrarySort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .recent: "Recently added"
-        case .played: "Recently played"
-        case .name: "Name (A–Z)"
-        case .nameDesc: "Name (Z–A)"
-        case .creator: "Creator"
-        case .mostSongs: "Most songs"
-        case .fewestSongs: "Fewest songs"
+        case .recent: String(localized: "Recently added")
+        case .played: String(localized: "Recently played")
+        case .name: String(localized: "Name (A–Z)")
+        case .nameDesc: String(localized: "Name (Z–A)")
+        case .creator: String(localized: "Creator")
+        case .mostSongs: String(localized: "Most songs")
+        case .fewestSongs: String(localized: "Fewest songs")
         }
     }
 }
@@ -24,10 +24,10 @@ enum LibraryShow: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .all: "All"
-        case .playlists: "Playlists"
-        case .albums: "Albums"
-        case .mine: "By you"
+        case .all: String(localized: "All")
+        case .playlists: String(localized: "Playlists")
+        case .albums: String(localized: "Albums")
+        case .mine: String(localized: "By you")
         }
     }
 }
@@ -37,17 +37,17 @@ enum SongSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .standard: "Default order"
-        case .addedNew: "Recently added"
-        case .addedOld: "Oldest added"
-        case .title: "Title (A–Z)"
-        case .artist: "Artist (A–Z)"
-        case .album: "Album (A–Z)"
-        case .shortest: "Shortest first"
-        case .longest: "Longest first"
-        case .newest: "Newest releases"
-        case .oldest: "Oldest releases"
-        case .popular: "Most popular"
+        case .standard: String(localized: "Default order")
+        case .addedNew: String(localized: "Recently added")
+        case .addedOld: String(localized: "Oldest added")
+        case .title: String(localized: "Title (A–Z)")
+        case .artist: String(localized: "Artist (A–Z)")
+        case .album: String(localized: "Album (A–Z)")
+        case .shortest: String(localized: "Shortest first")
+        case .longest: String(localized: "Longest first")
+        case .newest: String(localized: "Newest releases")
+        case .oldest: String(localized: "Oldest releases")
+        case .popular: String(localized: "Most popular")
         }
     }
 }
@@ -57,10 +57,10 @@ enum LengthFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .any: "Any length"
-        case .brief: "Under 3 min"
-        case .medium: "3–5 min"
-        case .lengthy: "Over 5 min"
+        case .any: String(localized: "Any length")
+        case .brief: String(localized: "Under 3 min")
+        case .medium: String(localized: "3–5 min")
+        case .lengthy: String(localized: "Over 5 min")
         }
     }
     func contains(_ ms: Int) -> Bool {

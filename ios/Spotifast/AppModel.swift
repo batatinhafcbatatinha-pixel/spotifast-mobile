@@ -3,7 +3,7 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
-enum Tab { case library, search }
+enum Tab { case library, search, stats }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -33,6 +33,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var player = PlayerState()
     private var userId: String?
 
+    @Published private(set) var statsPeriod = StatsPeriod.week
+    @Published var statsKind = StatsKind.artists
+    @Published private(set) var stats: [StatsPeriod: ListeningStats] = [:]
+    @Published private(set) var statsLoading = false
+    private var statsTask: Task<Void, Never>?
+    private let playLog: PlayLog
+
     // Remembered between launches.
     private let defaults = UserDefaults.standard
     @Published var librarySort: LibrarySort { didSet { defaults.set(librarySort.rawValue, forKey: "library_sort"); if librarySort == .played { loadPlayed() } } }
@@ -61,6 +68,7 @@ final class AppModel: ObservableObject {
         let data = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("spotifast")
         let cache = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("spotifast")
         try? files.createDirectory(at: data, withIntermediateDirectories: true)
+        playLog = PlayLog(directory: data)
         do {
             try Core.initialize(dataDir: data.path, cacheDir: cache.path)
         } catch {
@@ -81,7 +89,7 @@ final class AppModel: ObservableObject {
 
     var liked: MusicList {
         MusicList(spotifyId: "liked", uri: "spotify:user:\(userId ?? "me"):collection",
-                   name: "Liked Songs", subtitle: "Your saved songs", imageUrl: nil, kind: .liked)
+                   name: String(localized: "Liked Songs"), subtitle: String(localized: "Your saved songs"), imageUrl: nil, kind: .liked)
     }
 
     var library: [MusicList] {
@@ -110,15 +118,15 @@ final class AppModel: ObservableObject {
 
     func signIn(clientId: String) {
         let id = clientId.trimmingCharacters(in: .whitespaces)
-        login("Waiting for Spotify…", begin: { try Core.beginWebLogin(clientId: id) }) { [weak self] in
+        login(String(localized: "Waiting for Spotify…"), begin: { try Core.beginWebLogin(clientId: id) }) { [weak self] in
             self?.loadLibrary()
         }
     }
 
     func setUpPlayback() {
-        login("Waiting for playback approval…", begin: { try Core.beginPlaybackLogin() }) { [weak self] in
+        login(String(localized: "Waiting for playback approval…"), begin: { try Core.beginPlaybackLogin() }) { [weak self] in
             guard let self else { return }
-            self.busy = "Connecting playback…"
+            self.busy = String(localized: "Connecting playback…")
             Task {
                 do { try await self.connect() } catch { self.failed(error) }
                 self.busy = nil
@@ -157,6 +165,9 @@ final class AppModel: ObservableObject {
     func signOut() {
         Task {
             try? await background { try Core.signOut() }
+            // What was listened to is the account's; it goes with it.
+            playLog.clear()
+            stats = [:]
             playlists = []
             albums = []
             songs = [:]
@@ -183,10 +194,62 @@ final class AppModel: ObservableObject {
     }
 
     private func loadPlayed() {
-        Task {
-            if let recent = try? await Spotify.recentlyPlayedContexts() { played = recent }
+        Task { await readRecentlyPlayed() }
+    }
+
+    /// Reads Spotify's last 50 plays: the library's "recently played" order,
+    /// and plays from other devices kept for the Stats tab, since Spotify
+    /// forgets all but the latest 50. False when Spotify could not be reached.
+    @discardableResult
+    private func readRecentlyPlayed() async -> Bool {
+        guard let recent = try? await Spotify.recentlyPlayed() else { return false }
+        played = recent.contexts
+        playLog.keepReported(recent.plays)
+        return true
+    }
+
+    // ----- Stats -----
+
+    func showStats(_ period: StatsPeriod) {
+        statsPeriod = period
+        loadStats()
+    }
+
+    /// Loads the period on screen. Spotify's rankings are read once a
+    /// session unless `force`; the week is counted again every time, since
+    /// new plays may have come in.
+    func loadStats(force: Bool = false) {
+        let period = statsPeriod
+        if period.range != nil && stats[period] != nil && !force { return }
+        statsTask?.cancel()
+        statsTask = Task {
+            statsLoading = true
+            defer { if !Task.isCancelled { statsLoading = false } }
+            do {
+                let result: ListeningStats
+                if let range = period.range {
+                    let artists = try await Spotify.topArtists(range)
+                    let songs = try await Spotify.topSongs(range)
+                    result = statsFromTop(artists: artists, songs: songs)
+                } else {
+                    let weekAgo = nowMs() - 7 * 24 * 60 * 60 * 1000
+                    if !(await readRecentlyPlayed()) {
+                        error = String(localized: "Spotify could not be reached: showing only the plays saved on this phone.")
+                    }
+                    // Spotify's four-week ranking lends the artists their pictures.
+                    var known = stats[.month]?.artists.map(\.collection)
+                    if known == nil { known = try? await Spotify.topArtists("short_term") }
+                    result = statsFromPlays(playLog.plays, since: weekAgo, known: known ?? [])
+                }
+                if !Task.isCancelled { stats[period] = result }
+            } catch {
+                if !Task.isCancelled { failed(error) }
+            }
         }
     }
+
+    /// Plays a ranked list of songs from `index`, in the order shown.
+    func playRanked(_ songs: [Song], from index: Int) { playList(songs, from: index) }
 
     func open(_ c: MusicList) {
         songFilter = SongFilter()
@@ -251,7 +314,7 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 if !player.connected {
-                    busy = "Connecting playback…"
+                    busy = String(localized: "Connecting playback…")
                     defer { busy = nil }
                     try await connect()
                     await refreshStatus()
@@ -269,7 +332,7 @@ final class AppModel: ObservableObject {
     /// Plays `song` within `collection`, or on its own when there is none.
     func play(_ collection: MusicList?, _ song: Song?, shuffle: Bool = false) {
         guard status.playbackSignedIn else {
-            error = "Set up playback on this phone first."
+            error = String(localized: "Set up playback on this phone first.")
             return
         }
         var command: [String: Any] = ["cmd": "load", "shuffle": shuffle]
@@ -290,8 +353,13 @@ final class AppModel: ObservableObject {
             play(collection, index.map { shown[$0] }, shuffle: shuffle)
             return
         }
+        playList(shown, from: index, shuffle: shuffle)
+    }
+
+    /// Plays `shown` as a list of songs, in the order on screen, from `index`.
+    private func playList(_ shown: [Song], from index: Int?, shuffle: Bool = false) {
         guard status.playbackSignedIn else {
-            error = "Set up playback on this phone first."
+            error = String(localized: "Set up playback on this phone first.")
             return
         }
         let playable = shown.filter(\.playable)
@@ -321,6 +389,8 @@ final class AppModel: ObservableObject {
     private func pollPlayer() async {
         guard let text = try? await background({ try Core.playerState() }) else { return }
         let state = PlayerState(parseJSON(text))
+        // Every report, changed or not: listening time is counted between them.
+        playLog.observe(state)
         if state != player {
             let started = state.playing && !player.playing
             player = state

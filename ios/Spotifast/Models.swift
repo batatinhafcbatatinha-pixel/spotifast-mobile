@@ -82,6 +82,9 @@ struct NowPlaying: Equatable {
     let album: String
     let artUrl: String?
     let durationMs: Int
+    /// Each artist's URI, in the order of `artistNames`; empty when not known.
+    var artistUris: [String] = []
+    var artistNames: [String] = []
 }
 
 struct PlayerState: Equatable {
@@ -111,7 +114,9 @@ struct PlayerState: Equatable {
                 artists: ((t["artists"] as? [String]) ?? []).joined(separator: ", "),
                 album: t.text("album"),
                 artUrl: t.string("art_url"),
-                durationMs: t.int("duration_ms")
+                durationMs: t.int("duration_ms"),
+                artistUris: (t["artist_uris"] as? [String]) ?? [],
+                artistNames: (t["artists"] as? [String]) ?? []
             )
         }
         shuffle = o.bool("shuffle")
@@ -121,8 +126,7 @@ struct PlayerState: Equatable {
     }
 
     /// The position now, carried forward from the last report while playing.
-    func positionNow() -> Int {
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
+    func positionNow(_ now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Int {
         let elapsed = playing ? max(0, Int(now - positionAt)) : 0
         let position = positionMs + elapsed
         if let track { return min(position, track.durationMs) }
@@ -186,6 +190,6 @@ func parseAlbum(_ o: JSON) -> MusicList {
 func parseArtist(_ o: JSON) -> MusicList {
     MusicList(
         spotifyId: o.text("id"), uri: o.text("uri"), name: o.text("name"),
-        subtitle: "Artist", imageUrl: imageUrl(o.objects("images")), kind: .artist
+        subtitle: String(localized: "Artist"), imageUrl: imageUrl(o.objects("images")), kind: .artist
     )
 }

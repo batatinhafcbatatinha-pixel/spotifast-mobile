@@ -10,16 +10,16 @@ struct CoreError: LocalizedError {
 /// network or wait for the browser block: make them through `background`.
 enum Core {
     private static func call(_ body: () -> UnsafeMutablePointer<CChar>?) throws -> String {
-        guard let pointer = body() else { throw CoreError(message: "The core did not answer.") }
+        guard let pointer = body() else { throw CoreError(message: String(localized: "The core did not answer.")) }
         defer { spotifast_free(pointer) }
         let text = String(cString: pointer)
         guard let envelope = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-            throw CoreError(message: "The core answered something unreadable.")
+            throw CoreError(message: String(localized: "The core answered something unreadable."))
         }
         if envelope["ok"] as? Bool == true {
             return envelope["value"] as? String ?? ""
         }
-        throw CoreError(message: envelope["error"] as? String ?? "Something went wrong.")
+        throw CoreError(message: envelope["error"] as? String ?? String(localized: "Something went wrong."))
     }
 
     static func initialize(dataDir: String, cacheDir: String) throws {

@@ -54,25 +54,25 @@ enum Appearance: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .system: "Same as the phone"
-        case .dark: "Dark"
-        case .light: "Light"
-        case .black: "Black (AMOLED)"
-        case .dynamic: "Dynamic (from the cover)"
-        case .mocha: "Catppuccin Mocha"
-        case .latte: "Catppuccin Latte"
-        case .dracula: "Dracula"
-        case .nord: "Nord"
-        case .gruvbox: "Gruvbox"
-        case .fluent: "Fluent"
-        case .comfy: "Comfy"
-        case .throwback: "Throwback"
-        case .eighties: "80s synthwave"
-        case .nineties: "90s vaporwave"
-        case .terminal: "Terminal"
-        case .cyberpunk: "Cyberpunk"
-        case .coffee: "Coffee"
-        case .rose: "Rose"
+        case .system: String(localized: "Same as the phone")
+        case .dark: String(localized: "Dark")
+        case .light: String(localized: "Light")
+        case .black: String(localized: "Black (AMOLED)")
+        case .dynamic: String(localized: "Dynamic (from the cover)")
+        case .mocha: String(localized: "Catppuccin Mocha")
+        case .latte: String(localized: "Catppuccin Latte")
+        case .dracula: String(localized: "Dracula")
+        case .nord: String(localized: "Nord")
+        case .gruvbox: String(localized: "Gruvbox")
+        case .fluent: String(localized: "Fluent")
+        case .comfy: String(localized: "Comfy")
+        case .throwback: String(localized: "Throwback")
+        case .eighties: String(localized: "80s synthwave")
+        case .nineties: String(localized: "90s vaporwave")
+        case .terminal: String(localized: "Terminal")
+        case .cyberpunk: String(localized: "Cyberpunk")
+        case .coffee: String(localized: "Coffee")
+        case .rose: String(localized: "Rose")
         }
     }
 
