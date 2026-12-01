@@ -3,13 +3,13 @@
 # Every build gets a SHA-256 checksum and a signed build provenance
 # attestation, so anyone can check an APK came from this repository:
 #   gh attestation verify <apk> -R batatinhafcbatatinha-pixel/spotifast-mobile
-# A tag android-v* publishes them as a release.
+# A tag mobile-v* publishes them, with the iPhone build, as one release
+# (release.yml).
 name: Android
 
 on:
   push:
     branches: [main]
-    tags: ["android-v*"]
     paths:
       - "android/**"
       - "src/auth.rs"
@@ -19,6 +19,7 @@ on:
       - "android/**"
       - "src/auth.rs"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     steps:
@@ -100,13 +101,3 @@ jobs:
           name: spotifast-mobile-apk
           path: android/dist/
 
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/android-v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          gh release create "$TAG" android/dist/* --prerelease --verify-tag \
-            --title "Spotifast Mobile ${TAG#android-v}" \
-            --notes "Built from source by GitHub Actions. Check an APK with: gh attestation verify <apk> -R $GITHUB_REPOSITORY" \
-            || gh release upload "$TAG" android/dist/* --clobber

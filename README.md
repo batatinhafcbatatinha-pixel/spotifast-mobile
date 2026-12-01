@@ -85,6 +85,8 @@ pull request.
   date; filter by text, by length, or hide explicit songs. A sorted or
   filtered list plays in the order you see.
 - **Search** songs, artists, albums and playlists.
+- **Stats** (Android): your most played artists, songs and albums over the
+  last 7 days, 4 weeks, 6 months or year.
 - **Playback on the phone** through Spotify Connect: play, pause, skip, seek,
   shuffle, repeat and queue. Your phone shows up as a Connect device that
   your other Spotify apps can control, and you can take over what is

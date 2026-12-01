@@ -85,3 +85,11 @@ cd android
 
 The APKs land in `app/build/outputs/apk/`. Release builds are signed with
 the debug key for sideloading.
+
+### Releases
+
+One release carries both phones. Write what changed in
+`.github/release-notes/<version>.md`, set the same version in
+`app/build.gradle.kts` and `ios/project.yml`, then push a tag
+`mobile-v<version>`: the Release workflow builds the APKs and the .ipa and
+publishes them together, with that file as the description.
