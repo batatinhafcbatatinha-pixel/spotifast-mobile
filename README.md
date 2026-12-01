@@ -130,6 +130,23 @@ Everything runs on the phone; no computer is involved after you install.
 
 [SECURITY.md](SECURITY.md) has the details and how to report a problem.
 
+### Can my account be banned?
+
+Very unlikely. Spotifast uses what Spotify offers:
+
+- **Your library, search and stats** come from Spotify's official
+  [Web API](https://developer.spotify.com/documentation/web-api), through
+  an app you register yourself with your own Client ID, within the limits
+  Spotify sets for it.
+- **Playback** uses [librespot](https://github.com/librespot-org/librespot),
+  the open-source Spotify Connect player that spotifyd, raspotify and many
+  speakers and home servers have used for years. It needs Spotify Premium
+  and plays like any other Connect device: no ad blocking, no downloads, no
+  ripping, nothing Premium does not already allow.
+
+librespot is not an official Spotify SDK, so nobody outside Spotify can
+promise anything, but we know of no account banned for using it.
+
 ## iPhone (preview)
 
 The same app for iPhone, in SwiftUI over the same Rust core: library,
