@@ -113,6 +113,8 @@ import io.github.batatinha.spotifast.StatsPeriod
 import io.github.batatinha.spotifast.ListeningStats
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AssistChip
 
 const val REDIRECT_URI = "http://127.0.0.1:8989/login"
 
@@ -599,8 +601,16 @@ private fun StatsScreen(vm: AppViewModel) {
                 IconButton(onClick = { vm.loadStats(force = true) }) { Icon(Icons.Default.Refresh, "Refresh") }
             },
         )
-        ChipRow(StatsPeriod.entries, period, { it.label }, vm::showStats)
-        ChipRow(StatsKind.entries, vm.statsKind, { it.label }) { vm.statsKind = it }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PeriodSelect(period, vm::showStats)
+            StatsKind.entries.forEach { kind ->
+                FilterChip(selected = kind == vm.statsKind, onClick = { vm.statsKind = kind }, label = { Text(kind.label) })
+            }
+        }
         if (vm.statsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.fillMaxSize()) {
             item { StatsNote(period, vm.statsKind, stats) }
@@ -661,15 +671,24 @@ private fun playCount(plays: Int?): String? = when (plays) {
     else -> "$plays plays"
 }
 
+/** The period picked from a menu, so the kinds of ranking keep the row. */
 @Composable
-private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { option ->
-            FilterChip(selected = option == selected, onClick = { onPick(option) }, label = { Text(label(option)) })
+private fun PeriodSelect(selected: StatsPeriod, onPick: (StatsPeriod) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(selected.label) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, "Choose a period") },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            StatsPeriod.entries.forEach { period ->
+                DropdownMenuItem(
+                    text = { Text(period.label) },
+                    onClick = { open = false; onPick(period) },
+                    trailingIcon = if (period == selected) ({ Icon(Icons.Default.Check, null) }) else null,
+                )
+            }
         }
     }
 }
