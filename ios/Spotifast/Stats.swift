@@ -99,7 +99,7 @@ struct Play: Codable, Equatable {
             artists: track.objects("artists").map { Credit(name: $0.text("name"), uri: $0.string("uri")) },
             album: album?.text("name") ?? "",
             albumUri: album?.string("uri"),
-            imageUrl: imageUrl(album?.objects("images") ?? []),
+            imageUrl: Spotifast.imageUrl(album?.objects("images") ?? []),
             durationMs: track.int("duration_ms"),
             at: at
         )
