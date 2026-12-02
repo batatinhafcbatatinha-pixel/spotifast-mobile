@@ -7,6 +7,8 @@
 <p align="center"><strong>Spotify on your phone: small, fast, and yours to theme.</strong><br>
 A native client for Android, and for iPhone in preview, with a Rust core.</p>
 
+<p align="center"><strong>English</strong> | <a href="docs/README.pt-BR.md">Português (Brasil)</a></p>
+
 <p align="center">
   <a href="https://github.com/batatinhafcbatatinha-pixel/spotifast-mobile/releases"><strong>Download the APK</strong></a> ·
   <a href="#get-started">Get started</a> ·

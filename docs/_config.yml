@@ -120,3 +120,4 @@ exclude:
   - vendor
   - Gemfile
   - Gemfile.lock
+  - README.pt-BR.md
