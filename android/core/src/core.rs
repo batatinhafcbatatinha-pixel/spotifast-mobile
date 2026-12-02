@@ -266,6 +266,19 @@ impl Core {
         })
     }
 
+    /// A read over the playback session: `lyrics` or `radio` of `uri`.
+    pub fn session_read(&self, what: &str, uri: &str) -> Result<String> {
+        self.rt.block_on(async {
+            let engine = self.engine.lock().await.clone();
+            let engine = engine.ok_or_else(|| anyhow!("Playback is not connected."))?;
+            match what {
+                "lyrics" => engine.lyrics(uri).await,
+                "radio" => engine.radio(uri).await,
+                _ => Err(anyhow!("unknown session read {what}")),
+            }
+        })
+    }
+
     fn session_top_tracks(&self, id: &str) -> Result<String> {
         self.rt.block_on(async {
             let engine = self.engine.lock().await.clone();

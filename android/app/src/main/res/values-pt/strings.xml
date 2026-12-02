@@ -220,4 +220,54 @@
         <item quantity="one">%d seguidor</item>
         <item quantity="other">%d seguidores</item>
     </plurals>
+
+    <!-- Home, shuffle, blocking, lyrics, queue, devices, export -->
+    <string name="tab_home">Início</string>
+    <string name="export_library">Exportar biblioteca (JSON)</string>
+    <string name="move_up">Mover para cima</string>
+    <string name="move_down">Mover para baixo</string>
+    <string name="never_heard">Nunca ouvi</string>
+    <string name="reorder">Reordenar</string>
+    <string name="save_order">Salvar esta ordem</string>
+    <string name="save_order_text">A playlist vai ficar na ordem da tela. Depois disso, o Spotify mostra todas as músicas como adicionadas hoje.</string>
+    <string name="start_radio">Iniciar rádio</string>
+    <string name="save_to_library">Salvar na biblioteca</string>
+    <string name="share">Compartilhar</string>
+    <string name="export_csv">Exportar como CSV</string>
+    <string name="go_to_artist">Ir para o artista</string>
+    <string name="block_song">Bloquear música</string>
+    <string name="unblock_song">Desbloquear música</string>
+    <string name="block_artist">Bloquear %s</string>
+    <string name="unblock_artist">Desbloquear %s</string>
+    <string name="change_artist_photo">Trocar foto (só neste celular)</string>
+    <string name="reset_artist_photo">Usar a foto do Spotify</string>
+    <string name="blocked">Bloqueados</string>
+    <string name="song">Música</string>
+    <string name="unblock">Desbloquear</string>
+    <string name="podcasts">Podcasts</string>
+    <string name="good_morning">Bom dia</string>
+    <string name="good_afternoon">Boa tarde</string>
+    <string name="good_evening">Boa noite</string>
+    <string name="recently_played">Tocados recentemente</string>
+    <string name="made_for_you">Feito para você</string>
+    <string name="your_top_artists">Seus artistas favoritos</string>
+    <string name="your_playlists">Suas playlists</string>
+    <string name="sleep_timer">Timer para dormir</string>
+    <string name="sleep_timer_on">Timer para dormir (ligado)</string>
+    <string name="devices">Dispositivos</string>
+    <string name="lyrics">Letra</string>
+    <string name="queue">Fila</string>
+    <string name="add_to_liked">Adicionar às Músicas Curtidas</string>
+    <string name="no_lyrics">O Spotify não tem a letra desta música.</string>
+    <string name="queue_empty">Nada na fila.</string>
+    <string name="next_up">A seguir</string>
+    <string name="no_devices">Nenhum outro dispositivo. Abra o Spotify em um deles antes.</string>
+    <string name="sleep_at_end_of_song">Pausa no fim desta música</string>
+    <string name="sleep_in">Pausa em %d min</string>
+    <string name="end_of_song">Fim desta música</string>
+    <string name="turn_off_timer">Desligar</string>
+    <string name="radio_started">Rádio iniciada</string>
+    <string name="order_saved">Ordem salva</string>
+    <string name="exporting">Exportando %1$d de %2$d…</string>
+    <string name="exported">Exportado</string>
 </resources>

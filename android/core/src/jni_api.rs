@@ -178,6 +178,22 @@ pub extern "system" fn Java_io_github_batatinha_spotifast_Native_library(
     })
 }
 
+/// `session(what, uri)`: `lyrics` or `radio` of a URI, over the playback session.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_batatinha_spotifast_Native_session(
+    mut env: JNIEnv,
+    _class: JClass,
+    what: JString,
+    uri: JString,
+) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        let what = text(env, &what)?;
+        let uri = text(env, &uri)?;
+        let response = Core::get()?.session_read(&what, &uri)?;
+        java(env, response)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_batatinha_spotifast_Native_connect(
     mut env: JNIEnv,

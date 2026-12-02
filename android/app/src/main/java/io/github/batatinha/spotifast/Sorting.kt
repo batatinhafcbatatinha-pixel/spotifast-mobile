@@ -23,6 +23,7 @@ enum class LibraryShow(@StringRes val label: Int) {
     All(R.string.show_all),
     Playlists(R.string.playlists),
     Albums(R.string.albums),
+    Podcasts(R.string.podcasts),
     Mine(R.string.show_mine),
     BySpotify(R.string.show_spotify),
 }
@@ -52,8 +53,10 @@ data class SongFilter(
     val text: String = "",
     val length: LengthFilter = LengthFilter.Any,
     val hideExplicit: Boolean = false,
+    /** Only songs this account has no play of in the play log. */
+    val neverHeard: Boolean = false,
 ) {
-    val active: Boolean get() = text.isNotBlank() || length != LengthFilter.Any || hideExplicit
+    val active: Boolean get() = text.isNotBlank() || length != LengthFilter.Any || hideExplicit || neverHeard
 }
 
 private fun key(text: String) = text.trim().lowercase()
@@ -74,6 +77,7 @@ fun arrangeLibrary(
             LibraryShow.All -> true
             LibraryShow.Playlists -> it.kind == Collection.Kind.Playlist
             LibraryShow.Albums -> it.kind == Collection.Kind.Album
+            LibraryShow.Podcasts -> it.kind == Collection.Kind.Show
             LibraryShow.Mine -> it.ownedBy(myId)
             LibraryShow.BySpotify -> it.kind == Collection.Kind.Playlist && it.ownerId == "spotify"
         } && it.matches(text)
@@ -99,14 +103,15 @@ fun arrangeLibrary(
     }
 }
 
-fun arrangeSongs(songs: List<Song>, sort: SongSort, filter: SongFilter): List<Song> {
+fun arrangeSongs(songs: List<Song>, sort: SongSort, filter: SongFilter, heard: Set<String> = emptySet()): List<Song> {
     val shown = songs.filter { song ->
         (filter.text.isBlank() ||
             key(song.name).contains(key(filter.text)) ||
             key(song.artists).contains(key(filter.text)) ||
             key(song.album).contains(key(filter.text))) &&
             song.durationMs in filter.length.range &&
-            !(filter.hideExplicit && song.explicit)
+            !(filter.hideExplicit && song.explicit) &&
+            !(filter.neverHeard && song.uri in heard)
     }
     return when (sort) {
         SongSort.Default -> shown.sortedBy { it.order }

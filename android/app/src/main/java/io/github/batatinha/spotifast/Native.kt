@@ -39,6 +39,9 @@ object Native {
      */
     @JvmStatic external fun library(): String
 
+    /** `lyrics` or `radio` of [uri], read over the playback session, as JSON. */
+    @JvmStatic external fun session(what: String, uri: String): String
+
     /** Makes this phone a Spotify Connect device. */
     @JvmStatic external fun connect(deviceName: String)
 

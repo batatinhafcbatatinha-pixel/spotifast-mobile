@@ -249,4 +249,54 @@
         <item quantity="one">%d follower</item>
         <item quantity="other">%d followers</item>
     </plurals>
+
+    <!-- Home, shuffle, blocking, lyrics, queue, devices, export -->
+    <string name="tab_home">Home</string>
+    <string name="export_library">Export library (JSON)</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="never_heard">Never heard</string>
+    <string name="reorder">Reorder</string>
+    <string name="save_order">Save this order</string>
+    <string name="save_order_text">The playlist will keep the order on screen. Spotify then shows every song as added today.</string>
+    <string name="start_radio">Start radio</string>
+    <string name="save_to_library">Save to library</string>
+    <string name="share">Share</string>
+    <string name="export_csv">Export as CSV</string>
+    <string name="go_to_artist">Go to artist</string>
+    <string name="block_song">Block song</string>
+    <string name="unblock_song">Unblock song</string>
+    <string name="block_artist">Block %s</string>
+    <string name="unblock_artist">Unblock %s</string>
+    <string name="change_artist_photo">Change photo (this phone only)</string>
+    <string name="reset_artist_photo">Use Spotify\'s photo</string>
+    <string name="blocked">Blocked</string>
+    <string name="song">Song</string>
+    <string name="unblock">Unblock</string>
+    <string name="podcasts">Podcasts</string>
+    <string name="good_morning">Good morning</string>
+    <string name="good_afternoon">Good afternoon</string>
+    <string name="good_evening">Good evening</string>
+    <string name="recently_played">Recently played</string>
+    <string name="made_for_you">Made for you</string>
+    <string name="your_top_artists">Your top artists</string>
+    <string name="your_playlists">Your playlists</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_on">Sleep timer (on)</string>
+    <string name="devices">Devices</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="queue">Queue</string>
+    <string name="add_to_liked">Add to Liked Songs</string>
+    <string name="no_lyrics">Spotify has no lyrics for this song.</string>
+    <string name="queue_empty">Nothing queued.</string>
+    <string name="next_up">Next up</string>
+    <string name="no_devices">No other devices found. Open Spotify on one first.</string>
+    <string name="sleep_at_end_of_song">Pauses at the end of this song</string>
+    <string name="sleep_in">Pauses in %d min</string>
+    <string name="end_of_song">End of this song</string>
+    <string name="turn_off_timer">Turn off</string>
+    <string name="radio_started">Radio started</string>
+    <string name="order_saved">Order saved</string>
+    <string name="exporting">Exporting %1$d of %2$d…</string>
+    <string name="exported">Exported</string>
 </resources>

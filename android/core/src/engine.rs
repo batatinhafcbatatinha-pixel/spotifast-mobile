@@ -384,6 +384,63 @@ impl Engine {
         Ok(serde_json::json!({ "items": playlists }).to_string())
     }
 
+    /// Spotify's own transcription of a track, as the JSON its clients read
+    /// (`lyrics.lines[].startTimeMs` and `.words`); `{}` when it has none.
+    pub async fn lyrics(&self, track_uri: &str) -> Result<String> {
+        use librespot_core::spotify_id::SpotifyId;
+        use librespot_metadata::{Metadata, Track as MetadataTrack};
+        let id = track_uri
+            .strip_prefix("spotify:track:")
+            .and_then(|id| SpotifyId::from_base62(id).ok())
+            .ok_or_else(|| anyhow!("Only Spotify songs have lyrics here."))?;
+        let cover = MetadataTrack::get(&self.session, &SpotifyUri::Track { id })
+            .await
+            .ok()
+            .and_then(|track| track.album.covers.first().map(|cover| cover.id));
+        let query = "format=json&vocalRemoval=false&market=from_token";
+        let track = id.to_base62();
+        let endpoint = match cover {
+            Some(cover) => format!("/color-lyrics/v2/track/{track}/image/spotify:image:{cover}?{query}"),
+            None => format!("/color-lyrics/v2/track/{track}?{query}"),
+        };
+        match self
+            .session
+            .spclient()
+            .request_as_json(&reqwest::Method::GET, &endpoint, None, None)
+            .await
+        {
+            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(error) if error.kind == librespot_core::error::ErrorKind::NotFound => Ok("{}".into()),
+            Err(error) => Err(anyhow!("Spotify lyrics: {error}")),
+        }
+    }
+
+    /// The songs of Spotify's radio station seeded by `seed` (a track,
+    /// artist, album or playlist URI), as `{"uris":[…]}`, the seed song
+    /// first. Spotify mixes a station afresh each time it is asked.
+    pub async fn radio(&self, seed: &str) -> Result<String> {
+        let station = format!("spotify:station:{}", seed.strip_prefix("spotify:").unwrap_or(seed));
+        let context = self.session.spclient().get_context(&station).await?;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut uris: Vec<String> = Vec::new();
+        if seed.starts_with("spotify:track:") {
+            seen.insert(seed.to_string());
+            uris.push(seed.to_string());
+        }
+        for track in context.pages.iter().flat_map(|page| &page.tracks) {
+            let Some(uri) = track.uri.as_deref().filter(|uri| uri.starts_with("spotify:track:")) else {
+                continue;
+            };
+            if seen.insert(uri.to_string()) {
+                uris.push(uri.to_string());
+            }
+        }
+        if uris.len() <= 1 {
+            return Err(anyhow!("Spotify has no radio for this."));
+        }
+        Ok(serde_json::json!({ "uris": uris }).to_string())
+    }
+
     pub fn shutdown(&self) {
         let _ = self.spirc.shutdown();
     }

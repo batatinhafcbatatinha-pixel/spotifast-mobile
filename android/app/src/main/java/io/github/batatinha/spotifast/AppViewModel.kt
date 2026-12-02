@@ -20,7 +20,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class Tab { Library, Search, Stats }
+enum class Tab { Home, Search, Library, Stats }
+
+/** One line of a song's lyrics; [startMs] is null when Spotify does not time them. */
+data class LyricLine(val startMs: Long?, val words: String)
 
 /**
  * A message shown for a moment at the bottom of the screen; with [undo],
@@ -45,7 +48,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
     var notice by mutableStateOf<Notice?>(null)
 
-    var tab by mutableStateOf(Tab.Library)
+    var tab by mutableStateOf(Tab.Home)
     val stack = mutableStateListOf<Collection>()
     val songs = mutableStateMapOf<String, List<Song>>()
     var showNowPlaying by mutableStateOf(false)
@@ -53,6 +56,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var playlists by mutableStateOf<List<Collection>>(emptyList())
         private set
     var albums by mutableStateOf<List<Collection>>(emptyList())
+        private set
+    var shows by mutableStateOf<List<Collection>>(emptyList())
         private set
     var libraryLoading by mutableStateOf(false)
         private set
@@ -163,12 +168,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sorted and filtered once per change, however often the screen is drawn. */
     private val arrangedLibrary = androidx.compose.runtime.derivedStateOf {
-        arrangeLibrary(playlists + albums, librarySort, libraryShow, libraryText, userId, played)
+        arrangeLibrary(playlists + albums + shows, librarySort, libraryShow, libraryText, userId, played)
     }
     val library: List<Collection> get() = arrangedLibrary.value
 
     fun shownSongs(collection: Collection): List<Song>? =
-        songs[collection.uri]?.let { arrangeSongs(it, songSort, songFilter) }
+        songs[collection.uri]?.let { arrangeSongs(it, songSort, songFilter, heard) }
+
+    /** Every song with a play in the play log, for the "never heard" filter. */
+    var heard by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    fun refreshHeard() = viewModelScope.launch {
+        heard = withContext(Dispatchers.Default) { PlayLog.plays().mapTo(HashSet()) { it.uri } }
+    }
 
     private fun loadPlayed() = viewModelScope.launch { readRecentlyPlayed() }
 
@@ -331,7 +344,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 mergeLibrary(Spotify.rootlist(), web).let { if (it.isNotEmpty()) playlists = it }
             }
             albums = Spotify.savedAlbums()
+            shows = runCatching { Spotify.savedShows() }.getOrDefault(shows)
             loadPlayed()
+            loadHome()
         } catch (e: Exception) {
             failed(e)
         }
@@ -427,8 +442,343 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ----- Home -----
+
+    /** The account's favourite artists lately, for the home page. */
+    var homeArtists by mutableStateOf<List<Collection>>(emptyList())
+        private set
+
+    private fun loadHome() = viewModelScope.launch {
+        homeArtists = runCatching { Spotify.topArtists("short_term") }.getOrDefault(homeArtists).take(20)
+    }
+
+    /** Playlists and albums in the library, latest played first. */
+    val recentCollections: List<Collection>
+        get() = (playlists + albums + shows).filter { it.uri in played }
+            .sortedByDescending { played[it.uri] }
+            .take(12)
+
+    /** Spotify's own playlists the account saved: its mixes, Discover Weekly and the like. */
+    val madeForYou: List<Collection>
+        get() = playlists.filter { it.ownerId == "spotify" }
+
+    // ----- Blocking -----
+
+    var blocklist by mutableStateOf(Blocklist.parse(prefs.getString("blocked", null)))
+        private set
+
+    private fun saveBlocklist(changed: Blocklist) {
+        blocklist = changed
+        prefs.edit().putString("blocked", changed.toJson()).apply()
+    }
+
+    fun blockSong(song: Song, on: Boolean) = saveBlocklist(
+        blocklist.copy(songs = if (on) blocklist.songs + (song.uri to "${song.name} · ${song.artists}") else blocklist.songs - song.uri),
+    )
+
+    fun blockArtist(uri: String, name: String, on: Boolean) = saveBlocklist(
+        blocklist.copy(artists = if (on) blocklist.artists + (uri to name) else blocklist.artists - uri),
+    )
+
+    fun unblock(uri: String) = saveBlocklist(Blocklist(blocklist.songs - uri, blocklist.artists - uri))
+
+    /** The blocked song that was skipped last, so it is skipped once. */
+    private var skippedBlocked: String? = null
+
+    // ----- Shuffle -----
+
+    /**
+     * Plays [shown] in Spotifast's own shuffle ([smartShuffle]): each song
+     * once, the unheard first, artists and albums spread apart.
+     */
+    fun playShuffled(shown: List<Song>) = viewModelScope.launch {
+        val plays = withContext(Dispatchers.Default) { lastPlays(PlayLog.plays()) }
+        val order = withContext(Dispatchers.Default) {
+            smartShuffle(shown.filter { it.playable && !blocklist.blocks(it) }, plays)
+        }
+        playList(order, 0)
+    }
+
+    // ----- Artist pictures chosen on this phone -----
+
+    var artistImages by mutableStateOf(
+        runCatching { JSONObject(prefs.getString("artist_images", "{}")!!) }.getOrNull()?.let { o ->
+            o.keys().asSequence().associateWith { o.optString(it) }
+        } ?: emptyMap(),
+    )
+        private set
+
+    /** [collection] with the picture chosen for it on this phone, if any. */
+    fun look(collection: Collection): Collection =
+        artistImages[collection.id]?.takeIf { collection.kind == Collection.Kind.Artist }
+            ?.let { collection.copy(imageUrl = it) } ?: collection
+
+    fun setArtistImage(artist: Collection, picture: android.net.Uri?) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        val dir = java.io.File(app.filesDir, "artists")
+        io { dir.listFiles { f -> f.name.startsWith("${artist.id}-") }?.forEach { it.delete() } }
+        val next = if (picture == null) {
+            artistImages - artist.id
+        } else {
+            val jpeg = withContext(Dispatchers.Default) { runCatching { coverJpeg(app, picture) }.getOrNull() }
+            if (jpeg == null) {
+                error = text(R.string.cover_unreadable)
+                return@launch
+            }
+            val file = java.io.File(dir, "${artist.id}-${System.currentTimeMillis()}.jpg")
+            io {
+                dir.mkdirs()
+                file.writeBytes(jpeg)
+            }
+            artistImages + (artist.id to android.net.Uri.fromFile(file).toString())
+        }
+        artistImages = next
+        prefs.edit().putString("artist_images", JSONObject(next).toString()).apply()
+    }
+
+    // ----- Liked songs and saved albums -----
+
+    /** Whether songs are liked, by URI, as far as this session has asked. */
+    val likedSongs = mutableStateMapOf<String, Boolean>()
+
+    fun checkLiked(uri: String) {
+        if (uri in likedSongs || !uri.startsWith("spotify:")) return
+        viewModelScope.launch {
+            runCatching { Spotify.inLibrary(listOf(uri)).firstOrNull() }.getOrNull()?.let { likedSongs[uri] = it }
+        }
+    }
+
+    fun setLiked(uri: String, on: Boolean) {
+        val before = likedSongs[uri]
+        likedSongs[uri] = on
+        viewModelScope.launch {
+            try {
+                Spotify.saveToLibrary(listOf(uri), save = on)
+                forget(liked)
+            } catch (e: Exception) {
+                if (before == null) likedSongs.remove(uri) else likedSongs[uri] = before
+                failed(e)
+            }
+        }
+    }
+
+    fun saveAlbum(album: Collection, on: Boolean) {
+        val before = albums
+        albums = if (on) listOf(album.copy(addedAt = java.time.Instant.now().toString())) + albums else albums.filterNot { it.uri == album.uri }
+        viewModelScope.launch {
+            try {
+                Spotify.saveToLibrary(listOf(album.uri), save = on)
+            } catch (e: Exception) {
+                albums = before
+                failed(e)
+            }
+        }
+    }
+
+    // ----- Radio, lyrics, queue, devices -----
+
+    /** Plays Spotify's radio station seeded by [uri]: a song, an artist, an album or a playlist. */
+    fun startRadio(uri: String) {
+        if (!status.playbackSignedIn) {
+            error = text(R.string.set_up_playback_first)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val uris = Spotify.session("radio", uri).optJSONArray("uris").strings()
+                send(JSONObject().put("cmd", "load").put("uris", JSONArray(uris)).put("index", 0).put("shuffle", false))
+                notice = Notice(text(R.string.radio_started))
+            } catch (e: Exception) {
+                failed(e)
+            }
+        }
+    }
+
+    var lyrics by mutableStateOf<Pair<String, List<LyricLine>?>?>(null)
+        private set
+
+    fun loadLyrics(uri: String) {
+        if (lyrics?.first == uri) return
+        lyrics = uri to null
+        viewModelScope.launch {
+            val lines = runCatching {
+                Spotify.session("lyrics", uri).optJSONObject("lyrics")?.let { o ->
+                    val synced = o.optString("syncType") == "LINE_SYNCED"
+                    o.optJSONArray("lines").objects().map { line ->
+                        LyricLine(
+                            startMs = if (synced) line.optString("startTimeMs").toLongOrNull() else null,
+                            words = line.optString("words").replace("♪", "").trim(),
+                        )
+                    }
+                }
+            }.getOrNull().orEmpty()
+            if (lyrics?.first == uri) lyrics = uri to lines
+        }
+    }
+
+    var queueSongs by mutableStateOf<List<Song>?>(null)
+        private set
+
+    fun loadQueue() = viewModelScope.launch {
+        queueSongs = null
+        queueSongs = try {
+            Spotify.queue()
+        } catch (e: Exception) {
+            failed(e)
+            emptyList()
+        }
+    }
+
+    var devices by mutableStateOf<List<JSONObject>?>(null)
+        private set
+
+    fun loadDevices() = viewModelScope.launch {
+        devices = null
+        devices = try {
+            Spotify.devices()
+        } catch (e: Exception) {
+            failed(e)
+            emptyList()
+        }
+    }
+
+    fun playOn(deviceId: String) = viewModelScope.launch {
+        try {
+            Spotify.transferTo(deviceId)
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    // ----- Sleep timer -----
+
+    /** When the sleep timer pauses, in milliseconds; [SLEEP_END_OF_SONG] at the end of the song. */
+    var sleepAt by mutableStateOf<Long?>(null)
+        private set
+    private var sleepJob: Job? = null
+
+    /** Pauses after [minutes], at the end of the song for [SLEEP_END_OF_SONG], or never for null. */
+    fun setSleep(minutes: Int?) {
+        sleepJob?.cancel()
+        sleepAt = null
+        if (minutes == null) return
+        val song = player.track?.uri
+        sleepAt = if (minutes == SLEEP_END_OF_SONG) SLEEP_END_OF_SONG.toLong() else System.currentTimeMillis() + minutes * 60_000L
+        sleepJob = viewModelScope.launch {
+            while (true) {
+                delay(1_000)
+                val due = if (minutes == SLEEP_END_OF_SONG) {
+                    val now = runCatching { PlayerState.parse(io { Native.playerState() }) }.getOrNull()
+                    now?.track?.uri != song
+                } else {
+                    System.currentTimeMillis() >= (sleepAt ?: 0L)
+                }
+                if (due) break
+            }
+            sleepAt = null
+            runCatching { io { Native.command("{\"cmd\":\"pause\"}") } }
+        }
+    }
+
+    // ----- Reordering and exporting -----
+
+    /** Moves the song at [from] to [to] in a playlist in Spotify's order. */
+    fun moveSong(collection: Collection, from: Int, to: Int) {
+        val before = songs[collection.uri]?.sortedBy { it.order } ?: return
+        if (from !in before.indices || to !in before.indices || from == to) return
+        val moved = before.toMutableList().apply { add(to, removeAt(from)) }
+        songs[collection.uri] = moved.mapIndexed { i, song -> song.copy(order = i) }
+        viewModelScope.launch {
+            try {
+                Spotify.moveSong(collection.id, from, if (to > from) to + 1 else to)
+            } catch (e: Exception) {
+                songs[collection.uri] = before
+                failed(e)
+            }
+        }
+    }
+
+    /**
+     * Makes the order on screen the playlist's own. Spotify keeps no date
+     * added for songs written this way, so the dialog warns first; Undo
+     * puts back the old order.
+     */
+    fun saveOrder(collection: Collection, shown: List<Song>) {
+        val before = songs[collection.uri]?.sortedBy { it.order } ?: return
+        if (shown.size != before.size) return
+        songs[collection.uri] = shown.mapIndexed { i, song -> song.copy(order = i) }
+        sortSongs(SongSort.Default)
+        viewModelScope.launch {
+            try {
+                Spotify.replaceSongs(collection.id, shown.map { it.uri })
+                notice = Notice(text(R.string.order_saved)) {
+                    Spotify.replaceSongs(collection.id, before.map { it.uri })
+                    songs[collection.uri] = before
+                }
+            } catch (e: Exception) {
+                songs[collection.uri] = before
+                failed(e)
+            }
+        }
+    }
+
+    /** Writes every playlist in the library, with its songs, as JSON to [target]. */
+    fun exportLibrary(target: android.net.Uri) = viewModelScope.launch {
+        val all = playlists
+        try {
+            val out = JSONArray()
+            all.forEachIndexed { i, playlist ->
+                busy = text(R.string.exporting, i + 1, all.size)
+                val list = songs[playlist.uri] ?: runCatching { Spotify.songs(playlist) }.getOrDefault(emptyList())
+                out.put(
+                    JSONObject()
+                        .put("name", playlist.name)
+                        .put("uri", playlist.uri)
+                        .put("owner", playlist.ownerId)
+                        .put("description", playlist.description)
+                        .put("public", playlist.public)
+                        .put("songs", JSONArray(list.map { songJson(it) })),
+                )
+            }
+            val text = JSONObject()
+                .put("exported_at", java.time.Instant.now().toString())
+                .put("playlists", out)
+                .toString(2)
+            io { write(target, text) }
+            notice = Notice(text(R.string.exported))
+        } catch (e: Exception) {
+            failed(e)
+        } finally {
+            busy = null
+        }
+    }
+
+    /** Writes a list's songs as CSV to [target]: one row each, in Spotify's order. */
+    fun exportCsv(collection: Collection, target: android.net.Uri) = viewModelScope.launch {
+        val list = songs[collection.uri]?.sortedBy { it.order } ?: return@launch
+        try {
+            val csv = buildString {
+                appendLine("title,artists,album,duration_ms,added_at,uri")
+                list.forEach { song ->
+                    appendLine(listOf(song.name, song.artists, song.album, song.durationMs.toString(), song.addedAt ?: "", song.uri).joinToString(",") { csvField(it) })
+                }
+            }
+            io { write(target, csv) }
+            notice = Notice(text(R.string.exported))
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    private fun write(target: android.net.Uri, text: String) {
+        getApplication<Application>().contentResolver.openOutputStream(target, "wt")?.use {
+            it.write(text.toByteArray(Charsets.UTF_8))
+        } ?: error("could not write")
+    }
+
     fun open(collection: Collection) {
         songFilter = SongFilter()
+        refreshHeard()
         stack.add(collection)
         if (collection.kind == Collection.Kind.Profile) return
         if (collection.kind == Collection.Kind.Artist) completeArtist(collection)
@@ -553,8 +903,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val uris = items.map { it.uri }.toSet()
         val oldPlaylists = playlists
         val oldAlbums = albums
+        val oldShows = shows
         playlists = playlists.filterNot { it.uri in uris }
         albums = albums.filterNot { it.uri in uris }
+        shows = shows.filterNot { it.uri in uris }
         while (stack.isNotEmpty() && stack.last().uri in uris) stack.removeAt(stack.lastIndex)
         viewModelScope.launch {
             try {
@@ -563,10 +915,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     Spotify.saveToLibrary(uris.toList(), save = true)
                     playlists = oldPlaylists
                     albums = oldAlbums
+                    shows = oldShows
                 }
             } catch (e: Exception) {
                 playlists = oldPlaylists
                 albums = oldAlbums
+                shows = oldShows
                 failed(e)
             }
         }
@@ -804,6 +1158,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player = shown
         expectation = waiting
         followCover()
+        // A blocked song or artist is skipped as soon as it starts, from
+        // whatever told this phone to play it.
+        val track = reported.track
+        if (track != null && reported.playing && !reported.loading && blocklist.blocks(track) && skippedBlocked != track.uri) {
+            skippedBlocked = track.uri
+            next()
+        }
     }
 
     /**
@@ -856,7 +1217,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun playShown(collection: Collection, shown: List<Song>, index: Int?, shuffle: Boolean = false) {
         // An artist's context ignores the song chosen, so its top songs go as a list.
-        if (songSort == SongSort.Default && !songFilter.active && collection.kind != Collection.Kind.Artist) {
+        // Spotify's context would play blocked songs, so a list with any goes song by song.
+        val blocks = shown.any { blocklist.blocks(it) }
+        if (songSort == SongSort.Default && !songFilter.active && !blocks && collection.kind != Collection.Kind.Artist) {
             play(collection, index?.let { shown.getOrNull(it) }, shuffle)
             return
         }
@@ -869,7 +1232,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = text(R.string.set_up_playback_first)
             return
         }
-        val playable = shown.filter { it.playable }
+        val playable = shown.filter { it.playable && (!blocklist.blocks(it) || index?.let(shown::getOrNull) == it) }
         if (playable.isEmpty()) return
         val start = index?.let { playable.indexOf(shown[it]) }?.coerceAtLeast(0) ?: 0
         val uris = JSONArray()
@@ -936,3 +1299,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun queue(song: Song) = send(JSONObject().put("cmd", "queue").put("uri", song.uri))
     fun transfer() = send(JSONObject().put("cmd", "transfer"))
 }
+
+const val SLEEP_END_OF_SONG = -1
+
+private fun songJson(song: Song): JSONObject = JSONObject()
+    .put("uri", song.uri)
+    .put("name", song.name)
+    .put("artists", song.artists)
+    .put("album", song.album)
+    .put("duration_ms", song.durationMs)
+    .put("added_at", song.addedAt)
+
+/** A CSV field, quoted when it holds a comma, a quote or a line break. */
+fun csvField(text: String): String =
+    if (text.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + text.replace("\"", "\"\"") + "\"" else text

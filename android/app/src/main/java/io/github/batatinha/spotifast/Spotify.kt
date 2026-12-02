@@ -257,5 +257,50 @@ object Spotify {
         Collection.Kind.Liked -> likedSongs()
         Collection.Kind.Artist -> artistTopSongs(collection.id)
         Collection.Kind.Profile -> emptyList()
+        Collection.Kind.Show -> showEpisodes(collection)
     }
+
+    suspend fun savedShows(): List<Collection> =
+        pages("/me/shows?limit=50", max = 500).mapIndexedNotNull { i, saved ->
+            saved.optJSONObject("show")?.let(::parseShow)?.copy(order = i, addedAt = saved.optStringOrNull("added_at"))
+        }.distinctBy { it.uri }
+
+    /** A podcast's episodes, newest first, each with the show's name as its artist. */
+    suspend fun showEpisodes(show: Collection): List<Song> =
+        pages("/shows/${show.id}/episodes?limit=50", max = 1_000).mapNotNull { parseSong(it, show.imageUrl) }
+            .map { it.copy(artists = it.artists.ifEmpty { show.name }, album = show.name) }
+            .mapIndexed { i, episode -> episode.copy(order = i) }
+
+    /** The account's devices Spotify Connect knows: `{id, name, type, is_active}`. */
+    suspend fun devices(): List<JSONObject> = get("/me/player/devices").optJSONArray("devices").objects()
+
+    suspend fun transferTo(deviceId: String) {
+        send("PUT", "/me/player", JSONObject().put("device_ids", JSONArray().put(deviceId)).put("play", true).toString())
+    }
+
+    /** What plays now and what is queued after it, as Spotify sees it. */
+    suspend fun queue(): List<Song> {
+        val o = get("/me/player/queue")
+        return listOfNotNull(o.optJSONObject("currently_playing")?.let { parseSong(it) }) +
+            o.optJSONArray("queue").objects().mapNotNull { parseSong(it) }
+    }
+
+    /** Moves the song at [from] to before the song now at [before]. */
+    suspend fun moveSong(id: String, from: Int, before: Int) {
+        val body = JSONObject().put("range_start", from).put("insert_before", before).put("range_length", 1)
+        send("PUT", "/playlists/$id/items", body.toString())
+    }
+
+    /** Puts [uris] in the playlist in this order, in place of what it held. */
+    suspend fun replaceSongs(id: String, uris: List<String>) {
+        val chunks = uris.chunked(ITEMS_BATCH)
+        send("PUT", "/playlists/$id/items", JSONObject().put("uris", JSONArray(chunks.firstOrNull().orEmpty())).toString())
+        chunks.drop(1).forEach { chunk ->
+            send("POST", "/playlists/$id/items", JSONObject().put("uris", JSONArray(chunk)).toString())
+        }
+    }
+
+    /** A read over the playback session: lyrics or a radio station. */
+    suspend fun session(what: String, uri: String): JSONObject =
+        withContext(Dispatchers.IO) { JSONObject(Native.session(what, uri)) }
 }

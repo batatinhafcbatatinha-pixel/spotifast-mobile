@@ -48,6 +48,17 @@ import io.github.batatinha.spotifast.AppViewModel
 import io.github.batatinha.spotifast.Collection
 import io.github.batatinha.spotifast.R
 import io.github.batatinha.spotifast.ReleaseGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalContext
 
 private val ReleaseGroup.label: Int
     get() = when (this) {
@@ -65,7 +76,13 @@ private const val POPULAR_SHOWN = 5
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArtistScreen(vm: AppViewModel, artist: Collection) {
+fun ArtistScreen(vm: AppViewModel, opened: Collection) {
+    val artist = vm.look(opened)
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.setArtistImage(opened, uri)
+    }
     val top = vm.songs[artist.uri]
     val playing by remember { derivedStateOf { vm.player.track?.uri } }
     var group by rememberSaveable(artist.uri) { mutableStateOf(ReleaseGroup.Albums) }
@@ -78,6 +95,43 @@ fun ArtistScreen(vm: AppViewModel, artist: Collection) {
             title = { Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+            },
+            actions = {
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.start_radio)) },
+                            leadingIcon = { Icon(Icons.Default.Radio, null) },
+                            onClick = { menu = false; vm.startRadio(artist.uri) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.share)) },
+                            leadingIcon = { Icon(Icons.Default.Share, null) },
+                            onClick = { menu = false; share(context, artist.uri, artist.name) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.change_artist_photo)) },
+                            leadingIcon = { Icon(Icons.Default.Image, null) },
+                            onClick = {
+                                menu = false
+                                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        )
+                        if (opened.id in vm.artistImages) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.reset_artist_photo)) },
+                                onClick = { menu = false; vm.setArtistImage(opened, null) },
+                            )
+                        }
+                        val blocked = artist.uri in vm.blocklist.artists
+                        DropdownMenuItem(
+                            text = { Text(stringResource(if (blocked) R.string.unblock_artist else R.string.block_artist, artist.name)) },
+                            leadingIcon = { Icon(Icons.Default.Block, null) },
+                            onClick = { menu = false; vm.blockArtist(artist.uri, artist.name, !blocked) },
+                        )
+                    }
+                }
             },
         )
         LazyColumn(Modifier.fillMaxSize()) {
@@ -96,7 +150,7 @@ fun ArtistScreen(vm: AppViewModel, artist: Collection) {
                         Button(onClick = { vm.playShown(artist, top.orEmpty(), null) }, enabled = !top.isNullOrEmpty()) {
                             Icon(Icons.Default.PlayArrow, null)
                         }
-                        OutlinedButton(onClick = { vm.playShown(artist, top.orEmpty(), null, shuffle = true) }, enabled = !top.isNullOrEmpty()) {
+                        OutlinedButton(onClick = { vm.playShuffled(top.orEmpty()) }, enabled = !top.isNullOrEmpty()) {
                             Icon(Icons.Default.Shuffle, null)
                         }
                     }
@@ -114,6 +168,8 @@ fun ArtistScreen(vm: AppViewModel, artist: Collection) {
                         onClick = { vm.playShown(artist, top, index) },
                         onQueue = { vm.queue(song) },
                         onAddToPlaylist = { vm.adding = listOf(song.uri) },
+                        blocked = vm.blocklist.blocks(song),
+                        moreItems = { close -> SongMenuItems(vm, song, close) },
                     )
                 }
                 if (top.size > POPULAR_SHOWN) {
@@ -199,7 +255,24 @@ fun ProfileScreen(vm: AppViewModel) {
                 item { Loading() }
             } else if (profile.following.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.followed_artists)) }
-                itemsIndexed(profile.following, key = { i, _ -> "a$i" }) { _, artist -> CollectionRow(artist) { vm.open(artist) } }
+                itemsIndexed(profile.following, key = { i, _ -> "a$i" }) { _, artist -> CollectionRow(vm.look(artist)) { vm.open(artist) } }
+            }
+            val blocked = vm.blocklist.artists.entries.map { it.toPair() } + vm.blocklist.songs.entries.map { it.toPair() }
+            if (blocked.isNotEmpty()) {
+                item { SectionTitle(stringResource(R.string.blocked)) }
+                itemsIndexed(blocked, key = { i, _ -> "b$i" }) { _, (uri, name) ->
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                stringResource(if (uri.startsWith("spotify:artist:")) R.string.artist else R.string.song),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { vm.unblock(uri) }) { Text(stringResource(R.string.unblock)) }
+                    }
+                }
             }
         }
     }

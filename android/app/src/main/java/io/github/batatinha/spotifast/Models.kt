@@ -50,7 +50,7 @@ data class Collection(
     val group: String? = null,
 ) {
     /** [Profile] is the account's own page, opened like a collection. */
-    enum class Kind { Playlist, Album, Liked, Artist, Profile }
+    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show }
 
     /** Whether the account made this playlist, and may rename, recover and restyle it. */
     fun ownedBy(userId: String?): Boolean =
@@ -80,6 +80,8 @@ data class Song(
     val explicit: Boolean = false,
     /** 0 to 100, or -1 when Spotify leaves it out. */
     val popularity: Int = -1,
+    /** Each artist's URI, in the order of [artists]. */
+    val artistUris: List<String> = emptyList(),
 )
 
 data class SearchResults(
@@ -190,6 +192,7 @@ fun parseSong(o: JSONObject, albumImage: String? = null): Song? {
         releaseDate = album?.optStringOrNull("release_date") ?: o.optStringOrNull("release_date"),
         explicit = o.optBoolean("explicit"),
         popularity = if (o.has("popularity") && !o.isNull("popularity")) o.optInt("popularity") else -1,
+        artistUris = o.optJSONArray("artists").objects().mapNotNull { it.optStringOrNull("uri") },
     )
 }
 
@@ -262,6 +265,18 @@ data class Profile(
     val imageUrl: String?,
     val followers: Int?,
     val following: List<Collection>,
+)
+
+/** A saved podcast, from `/me/shows` (each under `show`) or a search. */
+fun parseShow(o: JSONObject): Collection = Collection(
+    id = o.optString("id"),
+    uri = o.optString("uri"),
+    name = o.optString("name"),
+    subtitle = o.optString("publisher"),
+    imageUrl = o.optJSONArray("images").imageUrl(),
+    kind = Collection.Kind.Show,
+    total = o.optInt("total_episodes"),
+    description = o.optStringOrNull("description") ?: "",
 )
 
 fun parseArtist(o: JSONObject): Collection = Collection(
