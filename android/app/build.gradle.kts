@@ -41,6 +41,12 @@ android {
     }
 
     buildTypes {
+        // Installs beside the released app (signed with another key), so
+        // trying a build never wipes the real one's sign-in and library.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
