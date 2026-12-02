@@ -33,6 +33,9 @@ object Native {
     /** One Web API request; [path] is under /v1 or a full `next` URL. */
     @JvmStatic external fun api(method: String, path: String, body: String?): String
 
+    /** Drops the Web API answers kept on disk for these paths (comma separated), so a refresh asks Spotify. */
+    @JvmStatic external fun forget(paths: String)
+
     /**
      * Every playlist in the library, from the playback session's rootlist,
      * as `{"items":[…]}` in the Web API's shape. Throws without playback.

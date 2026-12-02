@@ -310,6 +310,65 @@ impl Engine {
         Ok(serde_json::json!({ "tracks": tracks }).to_string())
     }
 
+    /// An album read through the playback session, shaped like the Web
+    /// API's `/albums/{id}` answer with every song in one page: what the
+    /// album page shows when the Web API refuses (a 429).
+    pub async fn album(&self, id: &str) -> Result<String> {
+        use librespot_core::spotify_id::SpotifyId;
+        use librespot_metadata::{Album, Metadata, Track as MetadataTrack};
+        let uri = SpotifyUri::Album { id: SpotifyId::from_base62(id)? };
+        let album = Album::get(&self.session, &uri).await?;
+        let artists = |list: &librespot_metadata::artist::Artists| -> Vec<serde_json::Value> {
+            list.iter()
+                .map(|artist| serde_json::json!({ "name": artist.name, "uri": artist.id.to_uri() }))
+                .collect()
+        };
+        let mut items = Vec::new();
+        for (number, track_uri) in album.tracks().enumerate() {
+            let Ok(track) = MetadataTrack::get(&self.session, track_uri).await else {
+                continue;
+            };
+            items.push(serde_json::json!({
+                "uri": track_uri.to_uri(),
+                "name": track.name,
+                "duration_ms": track.duration,
+                "explicit": track.is_explicit,
+                "track_number": number + 1,
+                "artists": artists(&track.artists),
+            }));
+        }
+        let date = &album.date;
+        Ok(serde_json::json!({
+            "id": id,
+            "uri": uri.to_uri(),
+            "name": album.name,
+            "release_date": format!("{:04}-{:02}-{:02}", date.year(), u8::from(date.month()), date.day()),
+            "images": images(&album.covers),
+            "artists": artists(&album.artists),
+            "total_tracks": items.len(),
+            "tracks": { "items": items, "next": null },
+        })
+        .to_string())
+    }
+
+    /// An artist's name and pictures through the playback session, shaped
+    /// like the Web API's `/artists/{id}`. The session has no genres, so the
+    /// answer leaves them out rather than say there are none.
+    pub async fn artist(&self, id: &str) -> Result<String> {
+        use librespot_core::spotify_id::SpotifyId;
+        use librespot_metadata::{Artist, Metadata};
+        let uri = SpotifyUri::Artist { id: SpotifyId::from_base62(id)? };
+        let artist = Artist::get(&self.session, &uri).await?;
+        let pictures = if artist.portrait_group.is_empty() { &artist.portraits } else { &artist.portrait_group };
+        Ok(serde_json::json!({
+            "id": id,
+            "uri": uri.to_uri(),
+            "name": artist.name,
+            "images": images(pictures),
+        })
+        .to_string())
+    }
+
     /// The account's whole playlist library from the rootlist, in Spotify's
     /// order, shaped as the Web API's `/me/playlists` items. Unlike that
     /// list it holds every playlist shared by invitation, each with
@@ -635,6 +694,22 @@ fn track(item: &AudioItem) -> Track {
 }
 
 /// An image reference from the rootlist as a URL.
+/// Pictures as the Web API lists them: `{url, width, height}`, largest first.
+fn images(list: &librespot_metadata::image::Images) -> Vec<serde_json::Value> {
+    let mut sorted: Vec<_> = list.iter().collect();
+    sorted.sort_by_key(|image| std::cmp::Reverse(image.width));
+    sorted
+        .into_iter()
+        .map(|image| {
+            serde_json::json!({
+                "url": format!("https://i.scdn.co/image/{}", image.id.to_base16()),
+                "width": image.width,
+                "height": image.height,
+            })
+        })
+        .collect()
+}
+
 fn image_url(reference: &str) -> Option<String> {
     if reference.starts_with("https://") || reference.starts_with("http://") {
         return Some(reference.to_string());

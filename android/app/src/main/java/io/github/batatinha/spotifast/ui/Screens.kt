@@ -131,6 +131,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Radio
@@ -414,9 +417,30 @@ private fun LibraryScreen(vm: AppViewModel) {
                     filtering = !filtering
                     if (!filtering) vm.libraryText = ""
                 }) { Icon(Icons.Default.Search, stringResource(R.string.filter_library)) }
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                IconButton(onClick = { menu = true }) {
+                    // A dot while a newer release waits in this menu.
+                    BadgedBox(badge = { if (vm.update != null) Badge() }) {
+                        Icon(Icons.Default.MoreVert, stringResource(R.string.more))
+                    }
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.refresh)) }, onClick = { menu = false; vm.loadLibrary() })
+                    vm.update?.let { update ->
+                        val progress = vm.updateProgress
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (progress != null) stringResource(R.string.downloading_update, (progress * 100).toInt())
+                                    else stringResource(R.string.update_to, update.version),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Default.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
+                            enabled = progress == null,
+                            onClick = { menu = false; vm.installUpdate() },
+                        )
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.refresh)) }, onClick = { menu = false; vm.refreshLibrary() })
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.transfer_here)) },
                         onClick = { menu = false; vm.transfer() },
@@ -441,6 +465,12 @@ private fun LibraryScreen(vm: AppViewModel) {
                         text = { Text(stringResource(R.string.export_library)) },
                         onClick = { menu = false; exportLibrary.launch("spotifast-library.json") },
                     )
+                    if (vm.update == null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.check_for_updates)) },
+                            onClick = { menu = false; vm.checkForUpdate(manual = true) },
+                        )
+                    }
                     DropdownMenuItem(text = { Text(stringResource(R.string.sign_out)) }, onClick = { menu = false; vm.signOut() })
                 }
             },

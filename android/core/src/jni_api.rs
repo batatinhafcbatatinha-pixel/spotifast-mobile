@@ -166,6 +166,22 @@ pub extern "system" fn Java_io_github_batatinha_spotifast_Native_api(
     })
 }
 
+/// `forget(paths)`: drops the Web API answers kept for these paths
+/// (comma separated), so the next call asks Spotify. For a refresh.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_batatinha_spotifast_Native_forget(
+    mut env: JNIEnv,
+    _class: JClass,
+    paths: JString,
+) {
+    run(&mut env, (), |env| {
+        let paths = text(env, &paths)?;
+        let paths: Vec<&str> = paths.split(',').map(str::trim).filter(|p| !p.is_empty()).collect();
+        Core::get()?.forget(&paths);
+        Ok(())
+    })
+}
+
 /// `library()`: every playlist in the account's library, from the rootlist.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_batatinha_spotifast_Native_library(

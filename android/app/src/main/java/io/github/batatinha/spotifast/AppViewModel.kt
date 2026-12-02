@@ -253,7 +253,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             refreshStatus()
-            if (status.webSignedIn) loadLibrary()
+            if (status.webSignedIn) {
+                restoreLibrary()
+                loadLibrary()
+            }
             if (status.playbackSignedIn) connectQuietly()
         }
         viewModelScope.launch {
@@ -280,6 +283,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val message = e.message ?: e.toString()
         // Cancelling is the user's own choice, not an error to report.
         if (message != "sign-in cancelled") error = message
+    }
+
+    // ----- Updates from the app's GitHub releases -----
+
+    /** A newer release on GitHub, once a check found one. */
+    var update by mutableStateOf<Updates.Release?>(null)
+        private set
+
+    /** How far the update's download has got (0 to 1); null when not downloading. */
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+
+    init {
+        checkForUpdate()
+    }
+
+    /**
+     * Asks GitHub for a newer release. The automatic check at launch stays
+     * quiet on failure and announces each new version once; [manual] says
+     * every outcome.
+     */
+    fun checkForUpdate(manual: Boolean = false) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val found = try {
+                io { Updates.latest(app) }
+            } catch (e: Exception) {
+                if (manual) failed(e)
+                return@launch
+            }
+            update = found
+            if (found == null) {
+                if (manual) notice = Notice(text(R.string.up_to_date, Updates.installedVersion(app)))
+            } else if (manual || prefs.getString("update_announced", null) != found.version) {
+                prefs.edit().putString("update_announced", found.version).apply()
+                notice = Notice(text(R.string.update_available, found.version))
+            }
+        }
+    }
+
+    /** Downloads the newer release and opens Android's install confirmation. */
+    fun installUpdate() {
+        val release = update ?: return
+        if (updateProgress != null) return
+        val app = getApplication<Application>()
+        if (!Updates.canInstall(app)) {
+            // Android asks once per app; the user comes back and taps Update again.
+            notice = Notice(text(R.string.allow_installing))
+            app.startActivity(Updates.installPermissionIntent(app))
+            return
+        }
+        updateProgress = 0f
+        viewModelScope.launch {
+            try {
+                val apk = io {
+                    Updates.download(app, release) { p ->
+                        val step = (p * 100).toInt() / 100f
+                        if (step != updateProgress) updateProgress = step
+                    }
+                }
+                io { Updates.install(app, apk) }
+            } catch (e: Exception) {
+                failed(e)
+            } finally {
+                updateProgress = null
+            }
+        }
     }
 
     // ----- Sign-in -----
@@ -341,6 +411,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stats.clear()
         playlists = emptyList()
         albums = emptyList()
+        shows = emptyList()
+        prefs.edit().remove("library").apply()
         songs.clear()
         stack.clear()
         refreshStatus()
@@ -350,27 +422,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadLibrary() = viewModelScope.launch {
         libraryLoading = true
-        try {
-            val profile = Spotify.me()
+        // Each part loads on its own: one Spotify refuses (a 429, say) keeps
+        // what was shown, from this launch or the copy saved on the phone,
+        // instead of leaving the library and the home page empty.
+        var problem: Exception? = null
+        suspend fun <T> part(block: suspend () -> T): T? = try {
+            block()
+        } catch (e: Exception) {
+            if (problem == null) problem = e
+            null
+        }
+        part { Spotify.me() }?.let { profile ->
             userId = profile.optString("id")
             userName = profile.optStringOrNull("display_name")
-            // The rootlist holds playlists shared by invitation, which the
-            // Web API's list leaves out; it needs the playback session.
-            val web = Spotify.myPlaylists()
-            playlists = web
-            if (status.playbackSignedIn) {
-                runCatching { io { Native.connect(deviceName) } }
-                mergeLibrary(Spotify.rootlist(), web).let { if (it.isNotEmpty()) playlists = it }
-            }
-            albums = Spotify.savedAlbums()
-            shows = runCatching { Spotify.savedShows() }.getOrDefault(shows)
-            loadPlayed()
-            loadHome()
-            refreshSmartPlaylists(onlyStale = true)
-        } catch (e: Exception) {
-            failed(e)
         }
+        // The rootlist holds playlists shared by invitation, which the
+        // Web API's list leaves out; it needs the playback session.
+        var webProblem: Exception? = null
+        val web = try {
+            Spotify.myPlaylists()
+        } catch (e: Exception) {
+            webProblem = e
+            null
+        }
+        if (web != null) playlists = web
+        var rootlist: List<Collection>? = null
+        if (status.playbackSignedIn) {
+            runCatching { io { Native.connect(deviceName) } }
+            rootlist = Spotify.rootlist()
+            mergeLibrary(rootlist, web ?: playlists).let { if (it.isNotEmpty()) playlists = it }
+        }
+        // The rootlist lists the playlists too, so the Web API's refusal
+        // (often a long 429 on /me/playlists alone) is only news without it.
+        if (webProblem != null && rootlist.isNullOrEmpty() && problem == null) problem = webProblem
+        part { Spotify.savedAlbums() }?.let { albums = it }
+        runCatching { Spotify.savedShows() }.getOrNull()?.let { shows = it }
+        saveLibrary()
+        loadPlayed()
+        loadHome()
+        if (problem == null) refreshSmartPlaylists(onlyStale = true)
+        problem?.let(::failed)
         libraryLoading = false
+    }
+
+    /** Loads the library again from Spotify, not from the answers kept on disk. */
+    fun refreshLibrary() = viewModelScope.launch {
+        io { Native.forget("/me/playlists,/me/albums,/me/shows,/me/tracks,/me/following,/me/library") }
+        loadLibrary()
+    }
+
+    /** The library as last loaded, so a launch Spotify refuses still shows it. */
+    private fun restoreLibrary() {
+        val saved = runCatching { JSONObject(prefs.getString("library", null) ?: return) }.getOrNull() ?: return
+        fun list(key: String) = saved.optJSONArray(key).objects().mapNotNull(::collectionFromJson)
+        userId = saved.optStringOrNull("me")
+        playlists = list("playlists")
+        albums = list("albums")
+        shows = list("shows")
+    }
+
+    private fun saveLibrary() {
+        if (playlists.isEmpty() && albums.isEmpty() && shows.isEmpty()) return
+        val saved = JSONObject()
+            .put("me", userId)
+            .put("playlists", JSONArray(playlists.map(::collectionToJson)))
+            .put("albums", JSONArray(albums.map(::collectionToJson)))
+            .put("shows", JSONArray(shows.map(::collectionToJson)))
+        prefs.edit().putString("library", saved.toString()).apply()
     }
 
     /** Songs still arriving for a collection, by URI: how many of how many. */
@@ -1262,15 +1380,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun learnGenres(uris: kotlin.collections.Collection<String>, onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         val missing = uris.filter { it.startsWith("spotify:artist:") && it !in genres }.distinct()
         val found = genres.toMutableMap()
-        missing.chunked(5).forEachIndexed { i, batch ->
+        for ((i, batch) in missing.chunked(5).withIndex()) {
             onProgress(i * 5, missing.size)
-            kotlinx.coroutines.coroutineScope {
+            val answers = kotlinx.coroutines.coroutineScope {
                 batch.map { uri -> async { uri to runCatching { Spotify.artistGenres(uri) }.getOrNull() } }.map { it.await() }
-            }.forEach { (uri, list) -> if (list != null) found[uri] = list }
+            }
+            answers.forEach { (uri, list) -> if (list != null) found[uri] = list }
             genres = found.toMap()
-        }
-        if (missing.isNotEmpty()) {
+            // Kept as it arrives, so what was learned is never asked again.
             prefs.edit().putString("artist_genres", JSONObject(genres.mapValues { JSONArray(it.value) }).toString()).apply()
+            // Spotify refusing means its rate limit: stop, and learn the rest another time.
+            if (answers.any { it.second == null }) break
         }
     }
 
@@ -1811,6 +1931,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (period.range != null && period in stats && !force) return
         statsJob?.cancel()
         statsJob = viewModelScope.launch {
+            if (force) io { Native.forget("/me/top,/me/player") }
             statsLoading = true
             try {
                 stats[period] = when (val range = period.range) {

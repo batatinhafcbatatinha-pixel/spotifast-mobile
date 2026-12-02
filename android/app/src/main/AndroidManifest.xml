@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- The bells' checks for new releases keep their schedule after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Installs an update downloaded from the app's GitHub releases (Updates). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -63,6 +65,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_player_info" />
         </receiver>
+
+        <!-- The package installer's answer while an update installs (Updates). -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
 
         <!-- Android Auto lists Spotifast's media library (PlaybackService). -->
         <meta-data

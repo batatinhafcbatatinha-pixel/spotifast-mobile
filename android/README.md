@@ -125,7 +125,24 @@ android/
   deleted on sign-out. Spotify tells apps only its last 50 plays, read each
   time the app or the Stats tab opens, so plays elsewhere are all counted
   when the app is opened at least every 50 songs
-- Small and constant on storage: no audio or image cache on disk
+- Small on storage: no audio or image cache on disk. Spotify's Web API
+  answers are kept, at most 25 MB, so the installed app and everything it
+  stores stay under 50 MB: a recent answer opens a screen without asking
+  Spotify (the library and playlists for 15 minutes, artists and albums
+  for a day), and when Spotify refuses (a 429 rate limit) or the network is
+  down the last answer is shown instead of an error. Changes made in the
+  app drop what they touch at once; **Refresh** asks Spotify again. The
+  library as last loaded is also kept, and all of it is deleted on sign-out
+- Updates from this repository's GitHub releases: once per launch the app
+  asks GitHub's API for the newest `mobile-v*` release, says when a newer
+  one is out, and puts **Update to <version>** at the top of the ⋮ menu in
+  Your Library (with a dot on the ⋮). Tapping it downloads the APK for the
+  phone's architecture, checks it against the release's `SHA256SUMS.txt`
+  and opens Android's install prompt; the first time, Android asks to allow
+  Spotifast to install apps. **Check for updates** in the same menu asks
+  again. Android installs it only if it is signed with the same key as the
+  installed app, so a build signed with another computer's debug key has to
+  be uninstalled once first
 
 Not possible: offline downloads (librespot cannot), reordering Spotify's
 queue (the Web API can only add to it), changing the profile's name or

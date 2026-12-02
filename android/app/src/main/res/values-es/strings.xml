@@ -417,4 +417,12 @@
     </plurals>
     <string name="any_decade">Cualquier década</string>
     <string name="any_genre">Cualquier género</string>
+    <!-- Updates from GitHub releases -->
+    <string name="update_to">Actualizar a %s</string>
+    <string name="downloading_update">Descargando actualización… %d%%</string>
+    <string name="check_for_updates">Buscar actualizaciones</string>
+    <string name="update_available">Ya salió Spotifast %s. Actualiza desde el menú ⋮ de Tu biblioteca.</string>
+    <string name="up_to_date">Spotifast %s es la versión más reciente.</string>
+    <string name="allow_installing">Permite que Spotifast instale apps y vuelve a tocar Actualizar.</string>
+    <string name="update_failed">No se instaló la actualización. %s</string>
 </resources>

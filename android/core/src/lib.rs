@@ -14,8 +14,10 @@
 #[path = "../../../src/auth.rs"]
 #[allow(dead_code)]
 mod auth;
+mod api_cache;
 mod core;
 mod engine;
+mod pacing;
 #[cfg(not(target_os = "android"))]
 mod ffi;
 #[cfg(target_os = "android")]

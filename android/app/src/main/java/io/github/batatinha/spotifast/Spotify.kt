@@ -308,7 +308,11 @@ object Spotify {
     /** Each artist's genres, by URI; Spotify may leave them empty. */
     suspend fun artistGenres(uri: String): List<String> {
         val id = uri.removePrefix("spotify:artist:")
-        return get("/artists/$id").optJSONArray("genres").strings()
+        val artist = get("/artists/$id")
+        // Read through the playback session (the Web API refused), it has no
+        // genres: not knowing them is not having none, so ask again later.
+        if (!artist.has("genres")) error("No genres in this answer")
+        return artist.optJSONArray("genres").strings()
     }
 
     /** A playlist's version (it changes with every edit), name and number of songs. */

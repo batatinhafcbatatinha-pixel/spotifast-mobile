@@ -23,7 +23,7 @@
     <string name="setup_tagline">Spotify, light and fast. Playback needs Spotify Premium.</string>
     <string name="setup_register_title">1. Register Spotifast with Spotify</string>
     <string name="setup_register_help">In the Spotify developer dashboard (developer.spotify.com/dashboard), choose Create app, tick Web API, and add this redirect URI:</string>
-    <string name="setup_same_client_id">Already use Spotifast on a computer? The same Client ID works here.</string>
+    <string name="setup_same_client_id">Already use Spotifast on a computer? Its Client ID works here, but one made for this phone does not share the Spotify call limit with it.</string>
     <string name="setup_paste_title">2. Paste the Client ID</string>
     <string name="client_id" translatable="false">Client ID</string>
     <string name="sign_in">Sign in with Spotify</string>
@@ -446,4 +446,12 @@
     </plurals>
     <string name="any_decade">Any decade</string>
     <string name="any_genre">Any genre</string>
+    <!-- Updates from GitHub releases -->
+    <string name="update_to">Update to %s</string>
+    <string name="downloading_update">Downloading update… %d%%</string>
+    <string name="check_for_updates">Check for updates</string>
+    <string name="update_available">Spotifast %s is out. Update from the ⋮ menu in Your Library.</string>
+    <string name="up_to_date">Spotifast %s is the latest version.</string>
+    <string name="allow_installing">Allow Spotifast to install apps, then tap Update again.</string>
+    <string name="update_failed">The update was not installed. %s</string>
 </resources>

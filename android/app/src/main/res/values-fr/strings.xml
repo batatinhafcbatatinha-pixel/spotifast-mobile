@@ -18,7 +18,7 @@
     <string name="setup_tagline">Spotify, léger et rapide. La lecture nécessite Spotify Premium.</string>
     <string name="setup_register_title">1. Enregistrez Spotifast auprès de Spotify</string>
     <string name="setup_register_help">Dans le tableau de bord développeur de Spotify (developer.spotify.com/dashboard), choisissez Create app, cochez Web API et ajoutez cette URI de redirection :</string>
-    <string name="setup_same_client_id">Vous utilisez déjà Spotifast sur un ordinateur ? Le même Client ID fonctionne ici.</string>
+    <string name="setup_same_client_id">Vous utilisez déjà Spotifast sur un ordinateur ? Le même Client ID fonctionne ici, mais un Client ID propre au téléphone ne partage pas avec lui la limite de requêtes de Spotify.</string>
     <string name="setup_paste_title">2. Collez le Client ID</string>
     <string name="sign_in">Se connecter avec Spotify</string>
     <string name="waiting_for_browser">En attente de Spotify dans le navigateur…</string>
@@ -417,4 +417,12 @@
     </plurals>
     <string name="any_decade">Toutes les décennies</string>
     <string name="any_genre">Tous les genres</string>
+    <!-- Updates from GitHub releases -->
+    <string name="update_to">Mettre à jour vers %s</string>
+    <string name="downloading_update">Téléchargement de la mise à jour… %d%%</string>
+    <string name="check_for_updates">Rechercher des mises à jour</string>
+    <string name="update_available">Spotifast %s est disponible. Mettez à jour depuis le menu ⋮ de Votre bibliothèque.</string>
+    <string name="up_to_date">Spotifast %s est la dernière version.</string>
+    <string name="allow_installing">Autorisez Spotifast à installer des applis, puis touchez à nouveau Mettre à jour.</string>
+    <string name="update_failed">La mise à jour n\'a pas été installée. %s</string>
 </resources>

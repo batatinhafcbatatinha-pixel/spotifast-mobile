@@ -9,8 +9,10 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 use tokio::sync::{oneshot, watch};
 
+use crate::api_cache::{self, ApiCache};
 use crate::auth::{self, Grant, StoredToken};
 use crate::engine::{Command, Engine};
+use crate::pacing::{Coalescer, Pacer};
 
 const API_BASE: &str = "https://api.spotify.com/v1";
 
@@ -31,6 +33,16 @@ pub struct Core {
     login_cancel: Mutex<Option<watch::Sender<bool>>>,
     login_done: Mutex<Option<oneshot::Receiver<Result<()>>>>,
     engine: tokio::sync::Mutex<Option<Arc<Engine>>>,
+    /// Endpoints Spotify answered with a long 429, and until when: asking
+    /// again before then only fails again, and may lengthen the wait.
+    /// Kept in `api-limits.json`, so a relaunch does not ask again either.
+    limited: Mutex<std::collections::HashMap<String, u64>>,
+    /// The Web API's answers kept on disk (`api_cache`).
+    api_cache: ApiCache,
+    /// Paces Web API calls and stops them all for a while after a 429.
+    pacer: Pacer,
+    /// One call at a time for the same URL.
+    coalescer: Coalescer,
 }
 
 #[derive(Serialize)]
@@ -63,6 +75,8 @@ impl Core {
             .timeout(Duration::from_secs(30))
             .build()?;
         let web = StoredToken::load(&data_dir.join("web-token.json"));
+        let api_cache = ApiCache::new(cache_dir.join("api"));
+        let limited = Mutex::new(load_limits(&data_dir));
         let core = Core {
             rt,
             http,
@@ -73,6 +87,10 @@ impl Core {
             login_cancel: Mutex::new(None),
             login_done: Mutex::new(None),
             engine: tokio::sync::Mutex::new(None),
+            limited,
+            api_cache,
+            pacer: Pacer::default(),
+            coalescer: Coalescer::default(),
         };
         let _ = CORE.set(core);
         Ok(CORE.get().expect("core was just set"))
@@ -204,6 +222,10 @@ impl Core {
         *self.playback_token.lock().unwrap() = None;
         let _ = std::fs::remove_file(self.web_path());
         Engine::forget_credentials(&self.data_dir);
+        // The answers kept are the account's; they go with it.
+        self.api_cache.clear();
+        self.limited.lock().unwrap().clear();
+        let _ = std::fs::remove_file(self.data_dir.join(LIMITS_FILE));
         Ok(())
     }
 
@@ -253,7 +275,34 @@ impl Core {
         {
             return Ok(tracks);
         }
+        // An album or an artist the Web API refuses (a 429 with nothing
+        // kept) is read through the playback session, which has its own limits.
+        if answer.is_err() && method == "GET" {
+            let plain = path.split('?').next().unwrap_or("");
+            let segments: Vec<&str> = plain.trim_start_matches('/').split('/').collect();
+            let read = match segments.as_slice() {
+                ["albums", id] => Some(("album", *id)),
+                ["artists", id] => Some(("artist", *id)),
+                _ => None,
+            };
+            if let Some((kind, id)) = read
+                && let Ok(found) = self.session_metadata(kind, id)
+            {
+                return Ok(found);
+            }
+        }
         answer
+    }
+
+    fn session_metadata(&self, kind: &str, id: &str) -> Result<String> {
+        self.rt.block_on(async {
+            let engine = self.engine.lock().await.clone();
+            let engine = engine.ok_or_else(|| anyhow!("Playback is not connected."))?;
+            match kind {
+                "album" => engine.album(id).await,
+                _ => engine.artist(id).await,
+            }
+        })
     }
 
     /// The whole playlist library over the playback session; see
@@ -288,18 +337,94 @@ impl Core {
         })
     }
 
+    /// A Web API call through the answers kept on disk (`api_cache`): a
+    /// recent one is used without asking, an old one when Spotify cannot
+    /// answer, and a change drops what it makes stale.
     fn web_api(&self, method: &str, path: &str, body: Option<String>) -> Result<String> {
         let url = if path.starts_with("https://") {
             path.to_string()
         } else {
             format!("{API_BASE}{path}")
         };
+        let endpoint = url.trim_start_matches(API_BASE).split('?').next().unwrap_or("").to_string();
+        let kept = if method == "GET" { api_cache::lifetime(&endpoint) } else { None };
+        if let Some(lifetime) = kept
+            && let Some((text, age)) = self.api_cache.get(&endpoint, &url)
+            && age < lifetime
+        {
+            return Ok(text);
+        }
+        // While Spotify is refusing, an old answer beats waiting for the brake.
+        if kept.is_some()
+            && self.pacer.braked()
+            && let Some((text, _)) = self.api_cache.get(&endpoint, &url)
+        {
+            return Ok(text);
+        }
+        let outcome = if method == "GET" {
+            // Two screens asking for the same thing at once ask Spotify once.
+            self.coalescer.run(&url, || self.web_api_network(method, path, body))
+        } else {
+            self.web_api_network(method, path, body)
+        };
+        match outcome {
+            Ok(text) => {
+                if kept.is_some() {
+                    self.api_cache.put(&endpoint, &url, &text);
+                } else if method != "GET" {
+                    self.api_cache.forget(&api_cache::touched(&endpoint));
+                }
+                Ok(text)
+            }
+            Err(error) => match kept.and_then(|_| self.api_cache.get(&endpoint, &url)) {
+                Some((text, _)) => {
+                    log::info!("Web API GET {endpoint}: using the kept answer ({error:#})");
+                    Ok(text)
+                }
+                None => Err(error),
+            },
+        }
+    }
+
+    /// Drops the kept answers of the scopes of [`paths`], for a refresh the user asked for.
+    pub fn forget(&self, paths: &[&str]) {
+        let scopes: Vec<String> = paths.iter().map(|path| api_cache::scope(path.split('?').next().unwrap_or(""))).collect();
+        self.api_cache.forget(&scopes);
+        self.limited.lock().unwrap().clear();
+        self.save_limits();
+    }
+
+    fn save_limits(&self) {
+        let now = unix_now();
+        let mut limited = self.limited.lock().unwrap();
+        limited.retain(|_, until| *until > now);
+        if let Ok(bytes) = serde_json::to_vec(&*limited) {
+            let _ = write_atomic(&self.data_dir.join(LIMITS_FILE), &bytes);
+        }
+    }
+
+    fn web_api_network(&self, method: &str, path: &str, body: Option<String>) -> Result<String> {
+        let url = if path.starts_with("https://") {
+            path.to_string()
+        } else {
+            format!("{API_BASE}{path}")
+        };
         let method = reqwest::Method::from_bytes(method.as_bytes())?;
+        // The path without its query, so the log names the endpoint only.
+        let endpoint = url.trim_start_matches(API_BASE).split('?').next().unwrap_or("").to_string();
+        let key = format!("{method} {endpoint}");
+        {
+            let limited = self.limited.lock().unwrap();
+            if limited.get(&key).is_some_and(|until| *until > unix_now()) {
+                bail!("Spotify: Too many requests");
+            }
+        }
         self.rt.block_on(async {
             let mut refreshed = false;
             let mut attempt = 0;
             loop {
                 attempt += 1;
+                self.pacer.wait().await;
                 let token = self.access_token(false).await?;
                 let mut request = self
                     .http
@@ -325,16 +450,25 @@ impl Core {
                     self.access_token(true).await?;
                     continue;
                 }
-                if status == reqwest::StatusCode::TOO_MANY_REQUESTS && attempt < 3 {
-                    let wait = response
+                if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                    let asked = response
                         .headers()
                         .get(reqwest::header::RETRY_AFTER)
                         .and_then(|value| value.to_str().ok())
-                        .and_then(|value| value.parse::<u64>().ok())
-                        .unwrap_or(2)
-                        .min(10);
-                    tokio::time::sleep(Duration::from_secs(wait)).await;
-                    continue;
+                        .and_then(|value| value.parse::<u64>().ok());
+                    log::warn!("Web API {key}: 429, retry after {asked:?} s");
+                    // Spotify's limit is the Client ID's, not the endpoint's: every call waits.
+                    self.pacer.brake(Duration::from_secs(asked.unwrap_or(2)));
+                    // A long wait is Spotify's limit for a while, not a burst:
+                    // waiting it out would freeze the caller, so give up now.
+                    // A short wait is a burst: the brake holds the next try until it passes.
+                    if attempt < 3 && asked.unwrap_or(2) <= 10 {
+                        continue;
+                    }
+                    if let Some(wait) = asked.filter(|wait| *wait > 10) {
+                        self.limited.lock().unwrap().insert(key.clone(), unix_now() + wait);
+                        self.save_limits();
+                    }
                 }
                 let text = response.text().await.unwrap_or_default();
                 if !status.is_success() {
@@ -416,6 +550,24 @@ impl Core {
             }
         });
     }
+}
+
+const LIMITS_FILE: &str = "api-limits.json";
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The endpoints still under a long 429, by `METHOD /path`, until when (Unix seconds).
+fn load_limits(data_dir: &Path) -> std::collections::HashMap<String, u64> {
+    let now = unix_now();
+    std::fs::read(data_dir.join(LIMITS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<std::collections::HashMap<String, u64>>(&bytes).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, until)| *until > now)
+        .collect()
 }
 
 pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {

@@ -28,6 +28,10 @@ fun parseTags(text: String): List<String> =
 fun collectionToJson(c: Collection): JSONObject = JSONObject()
     .put("id", c.id).put("uri", c.uri).put("name", c.name).put("subtitle", c.subtitle)
     .put("image", c.imageUrl).put("kind", c.kind.name).put("release_date", c.releaseDate).put("total", c.total)
+    // Everything else, so a saved copy of the library filters and sorts like the live one.
+    .put("order", c.order).put("owner", c.ownerId).put("added_at", c.addedAt).put("description", c.description)
+    .put("public", c.public).put("collaborative", c.collaborative).put("can_edit", c.canEdit)
+    .put("group", c.group).put("artists", if (c.artistUris.isEmpty()) null else JSONArray(c.artistUris))
 
 fun collectionFromJson(o: JSONObject): Collection? = runCatching {
     Collection(
@@ -39,6 +43,15 @@ fun collectionFromJson(o: JSONObject): Collection? = runCatching {
         kind = Collection.Kind.valueOf(o.getString("kind")),
         releaseDate = o.optStringOrNull("release_date"),
         total = o.optInt("total"),
+        order = o.optInt("order"),
+        ownerId = o.optStringOrNull("owner"),
+        addedAt = o.optStringOrNull("added_at"),
+        description = o.optString("description"),
+        public = if (o.has("public")) o.optBoolean("public") else null,
+        collaborative = o.optBoolean("collaborative"),
+        canEdit = o.optBoolean("can_edit"),
+        group = o.optStringOrNull("group"),
+        artistUris = o.optJSONArray("artists").strings(),
     )
 }.getOrNull()
 
