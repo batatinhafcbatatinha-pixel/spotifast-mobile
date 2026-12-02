@@ -354,4 +354,65 @@
         <item quantity="one">Après %d titre</item>
         <item quantity="other">Après %d titres</item>
     </plurals>
+
+    <!-- More tools -->
+    <string name="shuffle_together">Mélanger ensemble</string>
+    <string name="move_to_folder">Déplacer dans un dossier</string>
+    <string name="shuffle_library">Toute la bibliothèque en aléatoire</string>
+    <string name="new_folder">Nouveau dossier</string>
+    <string name="private_listening">Écoute privée</string>
+    <string name="hide_talk">Masquer podcasts et livres audio</string>
+    <string name="skip_explicit">Passer les titres explicites</string>
+    <string name="private_listening_on">Écoute privée : rien de ce qui passe ne va dans l\'historique</string>
+    <string name="save_as_playlist">Enregistrer comme playlist</string>
+    <string name="unit_day">j</string>
+    <string name="unit_hour">h</string>
+    <string name="unit_minute">min</string>
+    <string name="new_folder_name">Nom du dossier</string>
+    <string name="rename_folder">Renommer le dossier</string>
+    <string name="delete_folder">Supprimer le dossier</string>
+    <string name="folder_note">Un dossier sur ce téléphone seulement : Spotify ne laisse pas les apps modifier ses dossiers.</string>
+    <string name="folder_empty">Pas encore de playlist. Sélectionnez des playlists dans la bibliothèque pour les y déplacer.</string>
+    <string name="remove_from_folder">Retirer du dossier</string>
+    <string name="decade">Années %d</string>
+    <string name="search_filters">Filtres</string>
+    <string name="search_years">Années</string>
+    <string name="search_genre">Genre</string>
+    <string name="hide_versions">Sans live, remaster ni deluxe</string>
+    <string name="credits">Crédits</string>
+    <string name="no_credits">Spotify n\'a pas de crédits pour ce titre</string>
+    <string name="add_discography">Ajouter toute la discographie à une playlist</string>
+    <string name="full_screen">Plein écran</string>
+    <string name="bell_on">Me prévenir des sorties</string>
+    <string name="bell_off">Ne plus me prévenir des sorties</string>
+    <string name="time_left">Encore %s</string>
+    <string name="shuffle_by_genre">Aléatoire par genre</string>
+    <string name="playlist_bell_on">Me prévenir quand elle a de nouveaux titres</string>
+    <string name="playlist_bell_off">Ne plus me prévenir des nouveaux titres</string>
+    <string name="remove_from_history">Retirer de l\'historique</string>
+    <string name="play_next">Lire ensuite</string>
+    <string name="remove_from_all">Retirer de toutes</string>
+    <string name="reading_genres">Lecture des genres…</string>
+    <string name="reading_genres_of">Lecture des genres %1$d sur %2$d…</string>
+    <string name="gathering_songs">Collecte des titres %1$d sur %2$d…</string>
+    <string name="gathering_releases">Collecte des sorties…</string>
+    <string name="nothing_found">Rien trouvé</string>
+    <string name="added_to_queue">Ajouté à la file d\'attente</string>
+    <string name="plays_next">%s passe ensuite</string>
+    <string name="top_playlist_name">Mon top · %1$s · %2$s</string>
+    <string name="top_playlist_description">Vos titres les plus écoutés, créée par Spotifast</string>
+    <string name="new_release_from">Nouveau de %s</string>
+    <string name="watch_channel">Sorties et playlists mises à jour</string>
+    <plurals name="playlist_count">
+        <item quantity="one">%d playlist</item>
+        <item quantity="other">%d playlists</item>
+    </plurals>
+    <plurals name="removed_from_playlists">
+        <item quantity="one">Retiré de %d playlist</item>
+        <item quantity="other">Retiré de %d playlists</item>
+    </plurals>
+    <plurals name="new_songs_in_playlist">
+        <item quantity="one">%d nouveau titre</item>
+        <item quantity="other">%d nouveaux titres</item>
+    </plurals>
 </resources>

@@ -169,7 +169,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sorted and filtered once per change, however often the screen is drawn. */
     private val arrangedLibrary = androidx.compose.runtime.derivedStateOf {
-        arrangeLibrary(playlists + albums + shows, librarySort, libraryShow, libraryText, userId, played)
+        val inFolders = if (libraryText.isBlank()) folders.flatMapTo(HashSet()) { it.playlists } else emptySet()
+        val folderRows = if (libraryShow == LibraryShow.All || libraryShow == LibraryShow.Playlists) {
+            folders.map { it.asCollection() }.filter { libraryText.isBlank() || it.name.contains(libraryText.trim(), ignoreCase = true) }
+        } else {
+            emptyList()
+        }
+        val items = playlists.filterNot { it.uri in inFolders } +
+            albums.filter { album ->
+                (albumDecade == null || decadeOf(album.releaseDate) == albumDecade) &&
+                    (albumGenre == null || genreOf(album) == albumGenre)
+            } +
+            (if (hideTalk) emptyList() else shows)
+        folderRows + arrangeLibrary(items, librarySort, libraryShow, libraryText, userId, played)
     }
     val library: List<Collection> get() = arrangedLibrary.value
 
@@ -462,7 +474,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Playlists and albums in the library, latest played first. */
     val recentCollections: List<Collection>
-        get() = (playlists + albums + shows).filter { it.uri in played }
+        get() = (playlists + albums + if (hideTalk) emptyList() else shows).filter { it.uri in played }
             .sortedByDescending { played[it.uri] }
             .take(12)
 
@@ -929,7 +941,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadVirtual(collection: Collection) = viewModelScope.launch {
         when (collection.id) {
             "history" -> songs[collection.uri] = withContext(Dispatchers.Default) {
-                PlayLog.plays().mapIndexed { i, play -> play.toSong(i) }
+                PlayLog.plays().filterNot { hideTalk && isTalk(it.uri) }.mapIndexed { i, play -> play.toSong(i) }
             }
             "orphans" -> {
                 songs.remove(collection.uri)
@@ -1131,9 +1143,340 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ----- Choices the listener makes for the whole app -----
+
+    /** Hides podcasts and audiobooks everywhere: library, Home, stats and history. */
+    var hideTalk by mutableStateOf(prefs.getBoolean("hide_talk", false))
+        private set
+
+    fun chooseHideTalk(on: Boolean) {
+        hideTalk = on
+        if (on && libraryShow == LibraryShow.Podcasts) libraryShow = LibraryShow.All
+        prefs.edit().putBoolean("hide_talk", on).apply()
+        stats.clear()
+    }
+
+    /** Skips songs marked explicit, from whatever starts them. */
+    var skipExplicit by mutableStateOf(prefs.getBoolean("skip_explicit", false))
+        private set
+
+    fun chooseSkipExplicit(on: Boolean) {
+        skipExplicit = on
+        prefs.edit().putBoolean("skip_explicit", on).apply()
+    }
+
+    /** Private listening: plays are not written to this phone's history while on. */
+    var privateListening by mutableStateOf(prefs.getLong("private_since", 0L) > 0L)
+        private set
+
+    private fun loadPrivate() = PlayLog.loadPrivate(prefs)
+
+    fun choosePrivateListening(on: Boolean) {
+        val now = System.currentTimeMillis()
+        val edit = prefs.edit()
+        if (on) {
+            edit.putLong("private_since", now)
+        } else {
+            val since = prefs.getLong("private_since", 0L)
+            if (since > 0) {
+                // Spotify may report a play from then a while later; it stays out.
+                val ranges = (PlayLog.privateRanges + listOf(since..now)).takeLast(50)
+                edit.putString("private_ranges", JSONArray(ranges.map { JSONObject().put("from", it.first).put("to", it.last) }).toString())
+            }
+            edit.putLong("private_since", 0L)
+        }
+        edit.apply()
+        privateListening = on
+        loadPrivate()
+    }
+
+    /** Forgets one play shown in the history. */
+    fun removeFromHistory(song: Song) {
+        val at = song.addedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return
+        PlayLog.remove(song.uri, at)
+        songs[history.uri] = songs[history.uri].orEmpty().filterNot { it.uri == song.uri && it.addedAt == song.addedAt }
+        refreshHeard()
+    }
+
+    // ----- Folders made on this phone -----
+
+    var folders by mutableStateOf(Folder.listFrom(prefs.getString("folders", null)))
+        private set
+
+    private fun storeFolders(list: List<Folder>) {
+        folders = list
+        prefs.edit().putString("folders", Folder.store(list)).apply()
+    }
+
+    /** Makes a folder named [name] holding [playlists]. */
+    fun createFolder(name: String, playlists: List<String>) {
+        val id = java.util.UUID.randomUUID().toString().take(8)
+        storeFolders(moveIntoFolder(folders + Folder(id, name.trim()), id, playlists))
+    }
+
+    fun moveToFolder(folder: Folder, playlists: List<String>) = storeFolders(moveIntoFolder(folders, folder.id, playlists))
+
+    fun removeFromFolder(folder: Folder, playlist: String) =
+        storeFolders(folders.map { if (it.id == folder.id) it.copy(playlists = it.playlists - playlist) else it })
+
+    fun renameFolder(folder: Folder, name: String) =
+        storeFolders(folders.map { if (it.id == folder.id) it.copy(name = name.trim()) else it })
+
+    fun deleteFolder(folder: Folder) {
+        storeFolders(folders - folder)
+        if (stack.lastOrNull()?.uri == folder.asCollection().uri) back()
+    }
+
+    fun setFolderCover(folder: Folder, picture: android.net.Uri) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        val jpeg = withContext(Dispatchers.Default) { runCatching { coverJpeg(app, picture) }.getOrNull() }
+        if (jpeg == null) {
+            error = text(R.string.cover_unreadable)
+            return@launch
+        }
+        val dir = java.io.File(app.filesDir, "folders")
+        val file = java.io.File(dir, "${folder.id}-${System.currentTimeMillis()}.jpg")
+        io {
+            dir.mkdirs()
+            dir.listFiles { f -> f.name.startsWith("${folder.id}-") }?.forEach { it.delete() }
+            file.writeBytes(jpeg)
+        }
+        storeFolders(folders.map { if (it.id == folder.id) it.copy(imageUrl = android.net.Uri.fromFile(file).toString()) else it })
+    }
+
+    fun folderOf(collection: Collection): Folder? = folders.firstOrNull { it.id == collection.id }
+
+    // ----- Genres -----
+
+    /** Each artist's genres, by URI, as Spotify gave them; kept between launches. */
+    var genres by mutableStateOf<Map<String, List<String>>>(
+        runCatching { JSONObject(prefs.getString("artist_genres", "{}")!!) }.getOrNull()?.let { o ->
+            o.keys().asSequence().associateWith { o.optJSONArray(it).strings() }
+        } ?: emptyMap(),
+    )
+        private set
+
+    private var genresJob: Job? = null
+
+    /** Asks Spotify for the genres of the artists in [uris] not known yet, a few at a time. */
+    suspend fun learnGenres(uris: kotlin.collections.Collection<String>, onProgress: (Int, Int) -> Unit = { _, _ -> }) {
+        val missing = uris.filter { it.startsWith("spotify:artist:") && it !in genres }.distinct()
+        val found = genres.toMutableMap()
+        missing.chunked(5).forEachIndexed { i, batch ->
+            onProgress(i * 5, missing.size)
+            kotlinx.coroutines.coroutineScope {
+                batch.map { uri -> async { uri to runCatching { Spotify.artistGenres(uri) }.getOrNull() } }.map { it.await() }
+            }.forEach { (uri, list) -> if (list != null) found[uri] = list }
+            genres = found.toMap()
+        }
+        if (missing.isNotEmpty()) {
+            prefs.edit().putString("artist_genres", JSONObject(genres.mapValues { JSONArray(it.value) }).toString()).apply()
+        }
+    }
+
+    /** Fetches the genres of the saved albums' artists, for the albums' filters. */
+    fun loadAlbumGenres() {
+        if (genresJob?.isActive == true) return
+        genresJob = viewModelScope.launch { learnGenres(albums.mapNotNull { it.artistUris.firstOrNull() }) }
+    }
+
+    var albumDecade by mutableStateOf<Int?>(null)
+    var albumGenre by mutableStateOf<String?>(null)
+
+    /** The genre an album is filed under: its first artist's first one. */
+    fun genreOf(album: Collection): String? = album.artistUris.firstOrNull()?.let { genres[it]?.firstOrNull() }
+
+    /** Plays [shown] with songs of one genre kept together. */
+    fun playByGenre(shown: List<Song>) = viewModelScope.launch {
+        busy = text(R.string.reading_genres)
+        try {
+            learnGenres(shown.mapNotNull { it.artistUris.firstOrNull() }) { done, total -> busy = text(R.string.reading_genres_of, done, total) }
+        } finally {
+            busy = null
+        }
+        val plays = withContext(Dispatchers.Default) { lastPlays(PlayLog.plays()) }
+        val order = withContext(Dispatchers.Default) {
+            genreShuffle(shown.filter { it.playable && !blocklist.blocks(it) && !it.isLocal() }, genres, plays)
+        }
+        playList(order, 0)
+    }
+
+    // ----- Shuffle across many -----
+
+    /**
+     * Plays the songs of every collection in [collections] together, each
+     * once, in Spotifast's own shuffle; with none, the whole library.
+     */
+    fun shuffleTogether(collections: List<Collection>) = viewModelScope.launch {
+        val chosen = collections.ifEmpty { listOf(liked) + playlists + albums }
+            .filter { it.kind != Collection.Kind.Show && it.kind != Collection.Kind.Folder }
+        val all = mutableListOf<Song>()
+        try {
+            chosen.forEachIndexed { i, collection ->
+                busy = text(R.string.gathering_songs, i + 1, chosen.size)
+                all += songs[collection.uri] ?: runCatching { Spotify.songs(collection) }.getOrNull().orEmpty()
+            }
+        } finally {
+            busy = null
+        }
+        val pool = all.filter { it.playable && !it.isLocal() && !blocklist.blocks(it) && !(skipExplicit && it.explicit) }.distinctBy { it.uri }
+        if (pool.isEmpty()) return@launch
+        val plays = withContext(Dispatchers.Default) { lastPlays(PlayLog.plays()) }
+        // A few thousand songs keep the player's list quick to load.
+        val order = withContext(Dispatchers.Default) { smartShuffle(pool, plays) }.take(SHUFFLE_TOGETHER_MAX)
+        playList(order, 0)
+    }
+
+    /** Opens the folders' playlists given by [collections] as their playlists, for [shuffleTogether]. */
+    fun expandFolders(collections: List<Collection>): List<Collection> = collections.flatMap { c ->
+        folderOf(c)?.takeIf { c.kind == Collection.Kind.Folder }?.playlists?.mapNotNull { uri -> playlists.firstOrNull { it.uri == uri } } ?: listOf(c)
+    }
+
+    // ----- Play next -----
+
+    /** The list of songs Spotifast last handed the player, in its order, to change for "play next". */
+    private var handedList: List<String>? = null
+
+    /**
+     * Puts [song] right after the one playing. When Spotifast handed the
+     * player the list, the list is loaded again with the song in place, the
+     * playing song carrying on where it is; otherwise it goes to Spotify's
+     * queue, which plays before the rest of a playlist anyway.
+     */
+    fun playNext(song: Song) {
+        val list = handedList
+        val current = player.track?.uri
+        val at = list?.indexOf(current) ?: -1
+        if (list == null || at < 0 || song.isLocal()) {
+            queue(song)
+            notice = Notice(text(R.string.added_to_queue))
+            return
+        }
+        val next = insertNext(list, at, song.uri)
+        handedList = next
+        val command = JSONObject().put("cmd", "load").put("uris", JSONArray(next)).put("index", at)
+            .put("position_ms", player.positionNow().coerceAtLeast(0))
+        send(command)
+        notice = Notice(text(R.string.plays_next, song.name))
+    }
+
+    // ----- Credits -----
+
+    /** The credits asked for: the song, and its roles once read (null while reading). */
+    var credits by mutableStateOf<Pair<String, List<CreditRole>?>?>(null)
+
+    fun showCredits(uri: String, title: String) = viewModelScope.launch {
+        credits = title to null
+        val roles = try {
+            parseCredits(Spotify.session("credits", uri).toString())
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (credits?.first == title) credits = title to roles
+    }
+
+    // ----- Everywhere a song is -----
+
+    /** Removes [song] from every playlist in [lists] the account may edit. */
+    fun removeEverywhere(song: Song, lists: List<Collection>) = viewModelScope.launch {
+        val editable = lists.filter { it.editableBy(me) && it.kind == Collection.Kind.Playlist }
+        try {
+            editable.forEach { playlist ->
+                Spotify.removeSongs(playlist.id, listOf(song.uri))
+                songs[playlist.uri]?.let { list -> songs[playlist.uri] = list.filterNot { it.uri == song.uri } }
+                replace(playlist.copy(total = (playlist.total - 1).coerceAtLeast(0)))
+            }
+            notice = Notice(plural(R.plurals.removed_from_playlists, editable.size))
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    // ----- A whole discography -----
+
+    /** Gathers every song of [artist] in [groups] and offers to add them to playlists. */
+    fun addDiscography(artist: Collection, groups: Set<ReleaseGroup>) = viewModelScope.launch {
+        try {
+            busy = text(R.string.gathering_releases)
+            val releases = groups.flatMap { Spotify.artistReleases(artist.id, it) }.distinctBy { it.uri }
+            val uris = mutableListOf<String>()
+            releases.sortedBy { it.releaseDate ?: "" }.forEachIndexed { i, release ->
+                busy = text(R.string.gathering_songs, i + 1, releases.size)
+                val tracks = runCatching { Spotify.songs(release) }.getOrNull().orEmpty()
+                // A release the artist only appears on gives just the artist's songs.
+                uris += tracks.filter { release.group != "appears_on" || artist.uri in it.artistUris }.map { it.uri }
+            }
+            busy = null
+            if (uris.isEmpty()) notice = Notice(text(R.string.nothing_found)) else adding = uris.distinct()
+        } catch (e: Exception) {
+            failed(e)
+        } finally {
+            busy = null
+        }
+    }
+
+    // ----- Bells: new releases and new songs in playlists -----
+
+    var watchedArtists by mutableStateOf(Watched.mapFrom(prefs.getString("watch_artists", null)))
+        private set
+    var watchedPlaylists by mutableStateOf(Watched.mapFrom(prefs.getString("watch_playlists", null)))
+        private set
+
+    /** Rings or silences the bell of an artist: a notification for each new release. */
+    fun watchArtist(artist: Collection, on: Boolean) = viewModelScope.launch {
+        if (on) {
+            // What is out now is not news.
+            val now = runCatching { Watcher.releasesNow(artist.uri) }.getOrDefault(emptyList())
+            watchedArtists = watchedArtists + (artist.uri to Watched(artist.name, now.map { it.uri }))
+        } else {
+            watchedArtists = watchedArtists - artist.uri
+        }
+        prefs.edit().putString("watch_artists", Watched.store(watchedArtists)).apply()
+        Watcher.schedule(getApplication())
+    }
+
+    /** Rings or silences the bell of a playlist: a notification when it gains songs. */
+    fun watchPlaylist(playlist: Collection, on: Boolean) = viewModelScope.launch {
+        if (on) {
+            val (snapshot, name, total) = runCatching { Spotify.playlistSnapshot(playlist.id) }.getOrNull()
+                ?: Triple("", playlist.name, playlist.total)
+            watchedPlaylists = watchedPlaylists + (playlist.id to Watched(name.ifBlank { playlist.name }, listOf(snapshot, total.toString())))
+        } else {
+            watchedPlaylists = watchedPlaylists - playlist.id
+        }
+        prefs.edit().putString("watch_playlists", Watched.store(watchedPlaylists)).apply()
+        Watcher.schedule(getApplication())
+    }
+
+    /** Opens the album or playlist in [uri], as a notification names it. */
+    fun openUri(uri: String, name: String) {
+        val parts = uri.split(":")
+        if (parts.size != 3) return
+        val known = (playlists + albums).firstOrNull { it.uri == uri }
+        val kind = if (parts[1] == "playlist") Collection.Kind.Playlist else Collection.Kind.Album
+        open(known ?: Collection(id = parts[2], uri = uri, name = name, subtitle = "", imageUrl = null, kind = kind))
+    }
+
+    // ----- Your top as a playlist -----
+
+    /** Makes a playlist of the top songs of the period on screen. */
+    fun saveTopAsPlaylist() {
+        val period = statsPeriod
+        val top = stats[period]?.songs?.map { it.song.uri }?.filter { it.startsWith("spotify:track:") }.orEmpty()
+        if (top.isEmpty()) return
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date())
+        createPlaylist(text(R.string.top_playlist_name, text(period.label), date), text(R.string.top_playlist_description), false, top) {
+            notice = Notice(text(R.string.playlist_created, it.name))
+        }
+    }
+
     fun open(collection: Collection) {
         songFilter = SongFilter()
         refreshHeard()
+        if (collection.kind == Collection.Kind.Folder) {
+            stack.add(collection)
+            return
+        }
         if (collection.kind == Collection.Kind.Virtual) {
             stack.add(collection)
             loadVirtual(collection)
@@ -1419,6 +1762,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Search filters: years ("1990" or "1990-1999"), a genre, and other takes of songs left out. */
+    var searchYears by mutableStateOf("")
+    var searchGenre by mutableStateOf("")
+    var searchHideVersions by mutableStateOf(false)
+
     fun search(text: String) {
         query = text
         searchJob?.cancel()
@@ -1430,7 +1778,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(350)
             searching = true
             try {
-                results = Spotify.search(text)
+                results = Spotify.search(searchQuery(text, searchYears, searchGenre))
             } catch (e: Exception) {
                 failed(e)
             }
@@ -1473,7 +1821,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val known = stats[StatsPeriod.Month]?.artists?.map { it.collection }
                             ?: runCatching { Spotify.topArtists("short_term") }.getOrDefault(emptyList())
                         withContext(Dispatchers.Default) {
-                            statsFromPlays(PlayLog.plays(), weekAgo, known)
+                            statsFromPlays(PlayLog.plays().filterNot { hideTalk && isTalk(it.uri) }, weekAgo, known)
                         }
                     }
                     else -> statsFromTop(Spotify.topArtists(range), Spotify.topSongs(range))
@@ -1527,7 +1875,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // A blocked song or artist is skipped as soon as it starts, from
         // whatever told this phone to play it.
         val track = reported.track
-        if (track != null && reported.playing && !reported.loading && blocklist.blocks(track) && skippedBlocked != track.uri) {
+        val unwanted = track != null && (blocklist.blocks(track) || (skipExplicit && track.explicit))
+        if (track != null && reported.playing && !reported.loading && unwanted && skippedBlocked != track.uri) {
             skippedBlocked = track.uri
             next()
         }
@@ -1603,13 +1952,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = text(R.string.set_up_playback_first)
             return
         }
-        val playable = shown.filter { it.playable && !it.isLocal() && (!blocklist.blocks(it) || index?.let(shown::getOrNull) == it) }
+        val chosen = index?.let(shown::getOrNull)
+        val playable = shown.filter {
+            it.playable && !it.isLocal() && ((!blocklist.blocks(it) && !(skipExplicit && it.explicit)) || chosen == it)
+        }
         if (playable.isEmpty()) return
         val start = index?.let { playable.indexOf(shown[it]) }?.coerceAtLeast(0) ?: 0
         val uris = JSONArray()
         playable.forEach { uris.put(it.uri) }
         val command = JSONObject().put("cmd", "load").put("uris", uris).put("shuffle", shuffle)
         if (!shuffle) command.put("index", start)
+        handedList = if (shuffle) null else playable.map { it.uri }
         if (shuffle) {
             send(command)
         } else {
@@ -1624,6 +1977,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = text(R.string.set_up_playback_first)
             return
         }
+        handedList = null
         val command = JSONObject().put("cmd", "load").put("shuffle", shuffle)
         if (collection != null) {
             command.put("context", collection.uri)
@@ -1682,6 +2036,9 @@ const val SLEEP_END_OF_SONG = -1
 
 /** How long the sleep timer takes to fade the music out. */
 const val SLEEP_FADE_MS = 30_000L
+
+/** At most this many songs go to the player when many lists are shuffled together. */
+const val SHUFFLE_TOGETHER_MAX = 2_000
 
 private fun songJson(song: Song): JSONObject = JSONObject()
     .put("uri", song.uri)

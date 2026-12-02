@@ -1,5 +1,8 @@
 package io.github.batatinha.spotifast.ui
 
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +93,8 @@ fun ArtistScreen(vm: AppViewModel, opened: Collection) {
     LaunchedEffect(artist.uri, group) { vm.loadReleases(artist, group) }
     val releases = vm.releases[artist.uri to group]
     val following = vm.following[artist.uri]
+    var discography by remember { mutableStateOf(false) }
+    if (discography) DiscographyDialog(vm, artist) { discography = false }
     Column {
         TopAppBar(
             title = { Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -97,6 +102,14 @@ fun ArtistScreen(vm: AppViewModel, opened: Collection) {
                 IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
             },
             actions = {
+                val ringing = artist.uri in vm.watchedArtists
+                IconButton(onClick = { vm.watchArtist(artist, !ringing) }) {
+                    Icon(
+                        if (ringing) Icons.Default.Notifications else Icons.Default.NotificationsNone,
+                        bellLabel(ringing),
+                        tint = if (ringing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -109,6 +122,11 @@ fun ArtistScreen(vm: AppViewModel, opened: Collection) {
                             text = { Text(stringResource(R.string.share)) },
                             leadingIcon = { Icon(Icons.Default.Share, null) },
                             onClick = { menu = false; share(context, artist.uri, artist.name) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.add_discography)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
+                            onClick = { menu = false; discography = true },
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.change_artist_photo)) },

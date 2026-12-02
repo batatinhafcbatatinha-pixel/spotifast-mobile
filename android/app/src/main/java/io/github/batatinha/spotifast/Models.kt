@@ -48,9 +48,11 @@ data class Collection(
      * when it is on an artist's page as a feature.
      */
     val group: String? = null,
+    /** A release's artists, by URI. */
+    val artistUris: List<String> = emptyList(),
 ) {
     /** [Profile] is the account's own page, opened like a collection. */
-    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show, Local, Virtual }
+    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show, Local, Virtual, Folder }
 
     /** Whether the account made this playlist, and may rename, recover and restyle it. */
     fun ownedBy(userId: String?): Boolean =
@@ -101,6 +103,7 @@ data class NowPlaying(
     /** Each artist's URI, in the order of [artists]; empty when not known. */
     val artistUris: List<String> = emptyList(),
     val artistNames: List<String> = emptyList(),
+    val explicit: Boolean = false,
 )
 
 data class PlayerState(
@@ -144,6 +147,7 @@ data class PlayerState(
                         durationMs = it.optLong("duration_ms"),
                         artistUris = it.optJSONArray("artist_uris").strings(),
                         artistNames = it.optJSONArray("artists").strings(),
+                        explicit = it.optBoolean("explicit"),
                     )
                 },
                 shuffle = o.optBoolean("shuffle"),
@@ -247,6 +251,7 @@ fun parseAlbum(o: JSONObject): Collection = Collection(
     total = o.optInt("total_tracks"),
     releaseDate = o.optStringOrNull("release_date"),
     group = o.optStringOrNull("album_group") ?: o.optStringOrNull("album_type"),
+    artistUris = o.optJSONArray("artists").objects().mapNotNull { it.optStringOrNull("uri") },
 )
 
 /** The artist in [uri] (`spotify:artist:…`), named [name], before Spotify says more. */

@@ -274,6 +274,7 @@ impl Core {
             match what {
                 "lyrics" => engine.lyrics(uri).await,
                 "radio" => engine.radio(uri).await,
+                "credits" => engine.credits(uri).await,
                 _ => Err(anyhow!("unknown session read {what}")),
             }
         })

@@ -55,7 +55,7 @@ fun HomeScreen(vm: AppViewModel) {
                     }
                 }
             }
-            shelf(R.string.podcasts, vm.shows.take(20), vm)
+            if (!vm.hideTalk) shelf(R.string.podcasts, vm.shows.take(20), vm)
         }
     }
 }

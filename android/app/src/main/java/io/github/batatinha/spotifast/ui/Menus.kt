@@ -1,5 +1,8 @@
 package io.github.batatinha.spotifast.ui
 
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Info
+import io.github.batatinha.spotifast.isLocal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -64,6 +67,20 @@ fun SongMenuItems(vm: AppViewModel, song: Song, close: () -> Unit) {
             text = { Text(stringResource(R.string.share)) },
             leadingIcon = { Icon(Icons.Default.Share, null) },
             onClick = { close(); share(context, song.uri, song.name) },
+        )
+    }
+    if (!song.isLocal()) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.play_next)) },
+            leadingIcon = { Icon(Icons.Default.SkipNext, null) },
+            onClick = { close(); vm.playNext(song) },
+        )
+    }
+    if (spotifySong) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.credits)) },
+            leadingIcon = { Icon(Icons.Default.Info, null) },
+            onClick = { close(); vm.showCredits(song.uri, song.name) },
         )
     }
     var rating by remember { mutableStateOf(false) }

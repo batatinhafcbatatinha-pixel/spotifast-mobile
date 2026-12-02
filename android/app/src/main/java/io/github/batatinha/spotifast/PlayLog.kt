@@ -44,10 +44,39 @@ object PlayLog {
     @Synchronized
     fun plays(): List<Play> = plays.toList()
 
+    /**
+     * Private listening: while on, nothing heard is written down, and plays
+     * Spotify reports from within [privateRanges] are left out too.
+     */
+    @Volatile
+    var privateSince: Long? = null
+
+    /** Earlier private stretches, start to end in milliseconds. */
+    @Volatile
+    var privateRanges: List<LongRange> = emptyList()
+
+    /** Reads the private-listening state the app's preferences keep. */
+    fun loadPrivate(prefs: android.content.SharedPreferences) {
+        privateSince = prefs.getLong("private_since", 0L).takeIf { it > 0 }
+        privateRanges = runCatching { JSONArray(prefs.getString("private_ranges", "[]")) }.getOrNull().objects()
+            .map { it.optLong("from")..it.optLong("to") }
+    }
+
+    private fun isPrivate(at: Long): Boolean =
+        privateSince?.let { at >= it } == true || privateRanges.any { at in it }
+
+    /** Forgets one play, the one of [uri] at [at]. */
+    @Synchronized
+    fun remove(uri: String, at: Long) {
+        plays = plays.filterNot { it.uri == uri && it.at == at }.toMutableList()
+        save()
+    }
+
     /** Feeds a player report; a song listened to long enough is written down. */
     @Synchronized
     fun observe(state: PlayerState, now: Long = System.currentTimeMillis()) {
         val play = counter.observe(state, now) ?: return
+        if (isPrivate(play.at)) return
         plays = trimmed(listOf(play) + plays, now).toMutableList()
         save()
     }
@@ -59,7 +88,7 @@ object PlayLog {
      */
     @Synchronized
     fun keepReported(reported: List<Play>) {
-        val merged = mergePlays(plays, reported)
+        val merged = mergePlays(plays, reported.filterNot { isPrivate(it.at) })
         if (merged.size == plays.size) return
         plays = trimmed(merged, System.currentTimeMillis()).toMutableList()
         save()

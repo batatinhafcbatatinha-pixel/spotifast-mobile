@@ -38,6 +38,7 @@ pub struct Track {
     album: String,
     art_url: Option<String>,
     duration_ms: u32,
+    explicit: bool,
 }
 
 /// What the interface and the media session show. `position_at` is the
@@ -72,6 +73,10 @@ pub enum Command {
         index: Option<u32>,
         #[serde(default)]
         shuffle: bool,
+        /// Where to start the first song, to load a changed list without
+        /// starting the song playing now over.
+        #[serde(default)]
+        position_ms: u32,
     },
     Toggle,
     Play,
@@ -415,6 +420,26 @@ impl Engine {
         }
     }
 
+    /// A song's credits (performers, writers, producers) as Spotify's
+    /// clients read them, or `{}` when Spotify has none.
+    pub async fn credits(&self, track_uri: &str) -> Result<String> {
+        let id = track_uri
+            .strip_prefix("spotify:track:")
+            .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
+            .ok_or_else(|| anyhow!("Only Spotify songs have credits."))?;
+        let endpoint = format!("/track-credits-view/v0/experimental/{id}/credits");
+        match self
+            .session
+            .spclient()
+            .request_as_json(&reqwest::Method::GET, &endpoint, None, None)
+            .await
+        {
+            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(error) if error.kind == librespot_core::error::ErrorKind::NotFound => Ok("{}".into()),
+            Err(error) => Err(anyhow!("Spotify credits: {error}")),
+        }
+    }
+
     /// The songs of Spotify's radio station seeded by `seed` (a track,
     /// artist, album or playlist URI), as `{"uris":[…]}`, the seed song
     /// first. Spotify mixes a station afresh each time it is asked.
@@ -478,11 +503,12 @@ impl Engine {
                 offset,
                 index,
                 shuffle,
+                position_ms,
             } => {
                 let repeat = self.state.lock().unwrap().repeat;
                 let options = LoadRequestOptions {
                     start_playing: true,
-                    seek_to: 0,
+                    seek_to: position_ms,
                     playing_track: offset
                         .map(PlayingTrack::Uri)
                         .or(index.map(PlayingTrack::Index)),
@@ -604,6 +630,7 @@ fn track(item: &AudioItem) -> Track {
         album,
         art_url,
         duration_ms: item.duration_ms,
+        explicit: item.is_explicit,
     }
 }
 

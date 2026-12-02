@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        openFrom(intent)
         lifecycleScope.launch {
             vm.openUrl.collect { url ->
                 CustomTabsIntent.Builder().build().launchUrl(this@MainActivity, Uri.parse(url))
@@ -44,6 +45,18 @@ class MainActivity : ComponentActivity() {
                 SpotifastRoot(vm)
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    /** Opens the album or playlist a notification was about. */
+    private fun openFrom(intent: android.content.Intent?) {
+        val uri = intent?.getStringExtra("open_uri") ?: return
+        intent.removeExtra("open_uri")
+        vm.openUri(uri, intent.getStringExtra("open_name").orEmpty())
     }
 
     override fun onStart() {

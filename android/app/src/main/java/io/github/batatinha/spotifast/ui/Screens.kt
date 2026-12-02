@@ -114,6 +114,11 @@ import androidx.compose.ui.res.stringResource
 import io.github.batatinha.spotifast.Collection
 import io.github.batatinha.spotifast.Song
 import io.github.batatinha.spotifast.isLocal
+import io.github.batatinha.spotifast.isOtherVersion
+import io.github.batatinha.spotifast.longDuration
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
 import io.github.batatinha.spotifast.Tab
 import io.github.batatinha.spotifast.StatsKind
 import io.github.batatinha.spotifast.StatsPeriod
@@ -168,6 +173,7 @@ fun SpotifastRoot(vm: AppViewModel) {
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Box(Modifier.fillMaxSize()) {
+        CreditsDialog(vm)
         when {
             !vm.status.webSignedIn -> SetupScreen(vm)
             vm.showNowPlaying -> NowPlayingScreen(vm)
@@ -309,6 +315,7 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
             when {
                 open?.kind == Collection.Kind.Artist -> ArtistScreen(vm, open)
                 open?.kind == Collection.Kind.Profile -> ProfileScreen(vm)
+                open?.kind == Collection.Kind.Folder -> FolderScreen(vm, open)
                 open?.kind == Collection.Kind.Virtual && open.id == "smart" -> SmartScreen(vm)
                 open?.kind == Collection.Kind.Virtual && open.id == "releases" -> ReleasesFeedScreen(vm)
                 open != null -> CollectionScreen(vm, open)
@@ -360,6 +367,8 @@ private fun LibraryScreen(vm: AppViewModel) {
         }
     }
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    var filing by remember { mutableStateOf<List<String>?>(null) }
+    filing?.let { uris -> FolderPickDialog(vm, uris) { filing = null; selected = emptySet() } }
     val readAudio = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
     val askAudio = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) vm.open(vm.local)
@@ -379,8 +388,19 @@ private fun LibraryScreen(vm: AppViewModel) {
                 onClose = { selected = emptySet() },
                 onSelectAll = { selected = vm.library.map { it.uri }.toSet() },
             ) {
-                IconButton(onClick = { confirming = true }) {
-                    Icon(Icons.Default.Delete, stringResource(R.string.remove_from_library))
+                val picked = (vm.library + vm.folders.map { it.asCollection() }).filter { it.uri in selected }.distinctBy { it.uri }
+                IconButton(onClick = { vm.shuffleTogether(vm.expandFolders(picked)); selected = emptySet() }) {
+                    Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle_together))
+                }
+                if (picked.isNotEmpty() && picked.all { it.kind == Collection.Kind.Playlist }) {
+                    IconButton(onClick = { filing = picked.map { it.uri } }) {
+                        Icon(Icons.Default.CreateNewFolder, stringResource(R.string.move_to_folder))
+                    }
+                }
+                if (chosen.isNotEmpty()) {
+                    IconButton(onClick = { confirming = true }) {
+                        Icon(Icons.Default.Delete, stringResource(R.string.remove_from_library))
+                    }
                 }
             }
         } else TopAppBar(
@@ -403,6 +423,17 @@ private fun LibraryScreen(vm: AppViewModel) {
                     )
                     DropdownMenuItem(text = { Text(stringResource(R.string.theme)) }, onClick = { menu = false; themes = true })
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.shuffle_library)) },
+                        onClick = { menu = false; vm.shuffleTogether(emptyList()) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.new_folder)) },
+                        onClick = { menu = false; filing = emptyList() },
+                    )
+                    CheckItem(R.string.private_listening, vm.privateListening) { menu = false; vm.choosePrivateListening(it) }
+                    CheckItem(R.string.hide_talk, vm.hideTalk) { menu = false; vm.chooseHideTalk(it) }
+                    CheckItem(R.string.skip_explicit, vm.skipExplicit) { menu = false; vm.chooseSkipExplicit(it) }
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.import_playlist)) },
                         onClick = { menu = false; importFile.launch(arrayOf("*/*")) },
                     )
@@ -422,13 +453,22 @@ private fun LibraryScreen(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LibraryShow.entries.forEach { show ->
+            LibraryShow.entries.filter { !(vm.hideTalk && it == LibraryShow.Podcasts) }.forEach { show ->
                 FilterChip(
                     selected = vm.libraryShow == show,
                     onClick = { vm.libraryShow = if (vm.libraryShow == show) LibraryShow.All else show },
                     label = { Text(stringResource(show.label)) },
                 )
             }
+        }
+        if (vm.libraryShow == LibraryShow.Albums) AlbumFilters(vm)
+        if (vm.privateListening) {
+            Text(
+                stringResource(R.string.private_listening_on),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
         SortRow(vm.librarySort, LibrarySort.entries, { it.label }, vm::sortLibrary)
         if (vm.libraryLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -592,6 +632,7 @@ private fun Collection.subtitleText(): String = when (kind) {
     Collection.Kind.Profile -> ""
     Collection.Kind.Show -> subtitle
     Collection.Kind.Local -> stringResource(R.string.on_this_phone_subtitle)
+    Collection.Kind.Folder -> pluralStringResource(R.plurals.playlist_count, total, total)
     Collection.Kind.Virtual -> stringResource(
         when (id) {
             "smart" -> R.string.smart_subtitle
@@ -846,6 +887,20 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                                     onClick = { menu = false; vm.saveAlbum(collection, true) },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.shuffle_by_genre)) },
+                                leadingIcon = { Icon(Icons.Default.Shuffle, null) },
+                                enabled = !songs.isNullOrEmpty(),
+                                onClick = { menu = false; vm.playByGenre(songs.orEmpty()) },
+                            )
+                            if (collection.kind == Collection.Kind.Playlist && !owned) {
+                                val ringing = collection.id in vm.watchedPlaylists
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (ringing) R.string.playlist_bell_off else R.string.playlist_bell_on)) },
+                                    leadingIcon = { Icon(if (ringing) Icons.Default.Notifications else Icons.Default.NotificationsNone, null) },
+                                    onClick = { menu = false; vm.watchPlaylist(collection, !ringing) },
+                                )
+                            }
                             if (editable && collection.kind == Collection.Kind.Playlist) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.remove_duplicates)) },
@@ -948,6 +1003,19 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                         listOfNotNull(collection.subtitleText().ifEmpty { null }, visibility).joinToString(" · "),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!all.isNullOrEmpty() && collection.uri !in vm.songsLoading) {
+                        val total = all.sumOf { it.durationMs }
+                        val at = all.indexOfFirst { it.uri == playing }
+                        val left = if (at >= 0) all.drop(at).sumOf { it.durationMs } - vm.player.positionNow() else null
+                        Text(
+                            listOfNotNull(
+                                durationText(total),
+                                left?.takeIf { it > 0 }?.let { stringResource(R.string.time_left, durationText(it)) },
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = { vm.playShown(collection, songs.orEmpty(), null) }, enabled = !songs.isNullOrEmpty()) {
@@ -993,6 +1061,13 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                         onMoveUp = if (reordering && index > 0) ({ vm.moveSong(collection, index, index - 1) }) else null,
                         onMoveDown = if (reordering && index < songs.lastIndex) ({ vm.moveSong(collection, index, index + 1) }) else null,
                         moreItems = { close ->
+                            if (collection.kind == Collection.Kind.Virtual && collection.id == "history") {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.remove_from_history)) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                    onClick = { close(); vm.removeFromHistory(song) },
+                                )
+                            }
                             if (song.isLocal()) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.edit_song_info)) },
@@ -1028,8 +1103,14 @@ private fun SearchScreen(vm: AppViewModel) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
+        SearchOptions(vm)
         if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val r = vm.results
+        val r = vm.results.let { found ->
+            if (!vm.searchHideVersions) found else found.copy(
+                songs = found.songs.filterNot { isOtherVersion(it.name) || isOtherVersion(it.album) },
+                albums = found.albums.filterNot { isOtherVersion(it.name) || it.group == "compilation" },
+            )
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             if (r.songs.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.songs)) }
@@ -1083,6 +1164,9 @@ private fun StatsScreen(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PeriodSelect(period, vm::showStats)
+            if (vm.statsKind == StatsKind.Songs && !stats?.songs.isNullOrEmpty()) {
+                TextButton(onClick = vm::saveTopAsPlaylist) { Text(stringResource(R.string.save_as_playlist)) }
+            }
             StatsKind.entries.forEach { kind ->
                 FilterChip(selected = kind == vm.statsKind, onClick = { vm.statsKind = kind }, label = { Text(stringResource(kind.label)) })
             }

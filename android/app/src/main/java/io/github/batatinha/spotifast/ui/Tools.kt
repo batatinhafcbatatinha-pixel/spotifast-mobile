@@ -151,6 +151,11 @@ fun ContainingDialog(vm: AppViewModel) {
                 }
             }
         },
+        dismissButton = {
+            if (!lists.isNullOrEmpty() && lists.any { it.editableBy(vm.me) }) {
+                TextButton(onClick = { close(); vm.removeEverywhere(song, lists) }) { Text(stringResource(R.string.remove_from_all)) }
+            }
+        },
         confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
     )
 }

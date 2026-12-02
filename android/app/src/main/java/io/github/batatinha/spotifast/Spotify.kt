@@ -262,7 +262,7 @@ object Spotify {
         Collection.Kind.Artist -> artistTopSongs(collection.id)
         Collection.Kind.Profile -> emptyList()
         Collection.Kind.Show -> showEpisodes(collection)
-        Collection.Kind.Local, Collection.Kind.Virtual -> emptyList()
+        Collection.Kind.Local, Collection.Kind.Virtual, Collection.Kind.Folder -> emptyList()
     }
 
     suspend fun savedShows(): List<Collection> =
@@ -303,6 +303,19 @@ object Spotify {
         chunks.drop(1).forEach { chunk ->
             send("POST", "/playlists/$id/items", JSONObject().put("uris", JSONArray(chunk)).toString())
         }
+    }
+
+    /** Each artist's genres, by URI; Spotify may leave them empty. */
+    suspend fun artistGenres(uri: String): List<String> {
+        val id = uri.removePrefix("spotify:artist:")
+        return get("/artists/$id").optJSONArray("genres").strings()
+    }
+
+    /** A playlist's version (it changes with every edit), name and number of songs. */
+    suspend fun playlistSnapshot(id: String): Triple<String, String, Int> {
+        val o = get("/playlists/$id?fields=snapshot_id,name,items(total),tracks(total)")
+        val total = (o.optJSONObject("items") ?: o.optJSONObject("tracks"))?.optInt("total") ?: 0
+        return Triple(o.optString("snapshot_id"), o.optString("name"), total)
     }
 
     /** The best match in Spotify for a title and artist, or null. */

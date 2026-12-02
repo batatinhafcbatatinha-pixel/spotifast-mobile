@@ -12,6 +12,7 @@ class SpotifastApp : Application(), ImageLoaderFactory {
         cacheDir.resolve("image_cache").deleteRecursively()
         Native.init(this, filesDir.absolutePath, cacheDir.absolutePath)
         PlayLog.init(this)
+        PlayLog.loadPrivate(getSharedPreferences("view", MODE_PRIVATE))
     }
 
     /** Covers live in memory only, so the app's storage never grows. */

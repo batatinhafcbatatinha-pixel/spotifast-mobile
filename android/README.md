@@ -78,6 +78,24 @@ android/
   listen to later, and a random album on Home
 - The sleep timer fades out over its last 30 seconds and can stop after
   a number of songs
+- Folders on this phone group playlists, each with its own name and
+  picture (Spotify does not let apps edit its own folders). Select
+  playlists, a folder or the whole library to shuffle them together
+- Play next: right after the song playing when Spotifast handed the
+  player its list (the list reloads, the song carries on); otherwise into
+  Spotify's queue. Shuffle by genre keeps one genre's songs together
+- Saved albums filter by decade and by their artist's genre; search
+  narrows by years and genre and can leave out live, remastered and
+  deluxe takes. A song's credits, from Spotify's own clients
+- Remove a song from every playlist that holds it; add an artist's
+  whole discography to a playlist; save your top songs of a period as a
+  playlist; each playlist and album shows its total time and the time
+  left while it plays, and the queue its time left
+- Bells: an artist's tells you of new releases, a playlist's of new
+  songs, checked about twice a day with the phone's own job scheduler
+- Choices in the library menu: hide podcasts and audiobooks everywhere,
+  skip explicit songs, private listening (nothing goes to the history,
+  and plays can be removed from it). A full screen view of the cover
 - Android Auto lists Liked Songs, your playlists and saved albums; a home
   screen widget shows the song with previous, play and next
 - Search: songs, artists, albums, playlists

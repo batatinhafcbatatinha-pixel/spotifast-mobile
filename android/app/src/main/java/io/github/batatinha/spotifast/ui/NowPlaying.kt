@@ -1,5 +1,7 @@
 package io.github.batatinha.spotifast.ui
 
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +88,8 @@ fun NowPlayingScreen(vm: AppViewModel) {
     LaunchedEffect(track?.uri) { track?.uri?.let(vm::checkLiked) }
     sheet?.let { NowPlayingSheetContent(vm, it) { sheet = null } }
     if (timer) SleepTimerDialog(vm) { timer = false }
+    var ambient by remember { mutableStateOf(false) }
+    if (ambient) AmbientScreen(vm) { ambient = false }
 
     Column(
         Modifier
@@ -120,6 +124,11 @@ fun NowPlayingScreen(vm: AppViewModel) {
                         leadingIcon = { Icon(Icons.Default.Bedtime, null) },
                         onClick = { menu = false; timer = true },
                     )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.full_screen)) },
+                        leadingIcon = { Icon(Icons.Default.Fullscreen, null) },
+                        onClick = { menu = false; ambient = true },
+                    )
                     if (track != null && track.uri.startsWith("spotify:track:")) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.start_radio)) },
@@ -135,6 +144,11 @@ fun NowPlayingScreen(vm: AppViewModel) {
                             text = { Text(stringResource(R.string.share)) },
                             leadingIcon = { Icon(Icons.Default.Share, null) },
                             onClick = { menu = false; share(context, track.uri, track.title) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.credits)) },
+                            leadingIcon = { Icon(Icons.Default.Info, null) },
+                            onClick = { menu = false; vm.showCredits(track.uri, track.title) },
                         )
                     }
                 }
@@ -331,6 +345,8 @@ private fun QueueView(vm: AppViewModel) {
     SheetTitle(stringResource(R.string.queue))
     val songs = vm.queueSongs
     if (!songs.isNullOrEmpty()) {
+        val left = songs.sumOf { it.durationMs } - vm.player.positionNow()
+        Text(stringResource(R.string.time_left, durationText(left.coerceAtLeast(0))), color = Muted, style = MaterialTheme.typography.bodySmall)
         androidx.compose.material3.TextButton(onClick = { vm.saveQueue(songs) }) { Text(stringResource(R.string.save_queue_as_playlist)) }
     }
     when {
