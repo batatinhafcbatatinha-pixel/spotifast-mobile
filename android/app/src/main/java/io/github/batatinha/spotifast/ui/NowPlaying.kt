@@ -1,5 +1,6 @@
 package io.github.batatinha.spotifast.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,12 +107,20 @@ fun NowPlayingScreen(vm: AppViewModel) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth(),
         )
+        // The first artist's name opens their page.
+        val firstArtist = track?.artistUris?.firstOrNull()
         Text(
             track?.artists ?: "",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(
+                if (firstArtist != null) {
+                    Modifier.clickable { vm.openArtist(firstArtist, track.artistNames.firstOrNull() ?: "") }
+                } else {
+                    Modifier
+                },
+            ),
         )
         Spacer(Modifier.height(16.dp))
         val duration = (track?.durationMs ?: 0L).coerceAtLeast(1L)

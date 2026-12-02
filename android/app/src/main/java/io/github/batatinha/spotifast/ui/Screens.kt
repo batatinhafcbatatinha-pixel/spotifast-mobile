@@ -121,6 +121,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.SelectAll
@@ -286,6 +287,8 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
         Box(Modifier.padding(padding)) {
             val open = vm.stack.lastOrNull()
             when {
+                open?.kind == Collection.Kind.Artist -> ArtistScreen(vm, open)
+                open?.kind == Collection.Kind.Profile -> ProfileScreen(vm)
                 open != null -> CollectionScreen(vm, open)
                 vm.tab == Tab.Library -> LibraryScreen(vm)
                 vm.tab == Tab.Stats -> StatsScreen(vm)
@@ -337,6 +340,9 @@ private fun LibraryScreen(vm: AppViewModel) {
         } else TopAppBar(
             title = { Text(stringResource(R.string.your_library), fontWeight = FontWeight.Bold) },
             actions = {
+                IconButton(onClick = vm::openProfile) {
+                    Icon(Icons.Default.AccountCircle, stringResource(R.string.your_profile))
+                }
                 IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, stringResource(R.string.new_playlist)) }
                 IconButton(onClick = {
                     filtering = !filtering
@@ -420,7 +426,7 @@ private fun PlaybackSetupCard(vm: AppViewModel) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleMedium,
@@ -459,7 +465,7 @@ internal fun Cover(url: String?, size: Dp, round: Boolean = false, liked: Boolea
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CollectionRow(
+internal fun CollectionRow(
     collection: Collection,
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
@@ -523,12 +529,13 @@ private fun Collection.title(): String =
 private fun Collection.subtitleText(): String = when (kind) {
     Collection.Kind.Liked -> stringResource(R.string.liked_songs_subtitle)
     Collection.Kind.Artist -> stringResource(R.string.artist)
+    Collection.Kind.Profile -> ""
     else -> subtitle
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRow(
+internal fun SongRow(
     song: Song,
     current: Boolean,
     onClick: () -> Unit,
@@ -1211,7 +1218,7 @@ private fun SongControls(vm: AppViewModel, all: List<Song>, shownCount: Int, loa
 }
 
 @Composable
-private fun EmptyNote(text: String) {
+internal fun EmptyNote(text: String) {
     Text(
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

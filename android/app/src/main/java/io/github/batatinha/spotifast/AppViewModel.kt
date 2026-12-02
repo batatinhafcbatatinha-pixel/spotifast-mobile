@@ -341,9 +341,97 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Songs still arriving for a collection, by URI: how many of how many. */
     val songsLoading = mutableStateMapOf<String, Pair<Int, Int>>()
 
+    // ----- Artists and the profile -----
+
+    /** An artist's releases by group, read when their tab is first shown. */
+    val releases = mutableStateMapOf<Pair<String, ReleaseGroup>, List<Collection>>()
+
+    /** Whether the account follows each artist it has looked at, by URI. */
+    val following = mutableStateMapOf<String, Boolean>()
+
+    /** The groups being read, so a tab shows a spinner rather than "nothing here". */
+    val releasesLoading = mutableStateListOf<Pair<String, ReleaseGroup>>()
+
+    fun loadReleases(artist: Collection, group: ReleaseGroup) {
+        val key = artist.uri to group
+        if (key in releases || key in releasesLoading) return
+        releasesLoading += key
+        viewModelScope.launch {
+            try {
+                releases[key] = Spotify.artistReleases(artist.id, group)
+            } catch (e: Exception) {
+                failed(e)
+            } finally {
+                releasesLoading -= key
+            }
+        }
+    }
+
+    /** Fills in an artist opened by name alone, from a song, with Spotify's picture. */
+    private fun completeArtist(artist: Collection) = viewModelScope.launch {
+        if (artist.uri !in following) {
+            runCatching { Spotify.inLibrary(listOf(artist.uri)).firstOrNull() }.getOrNull()?.let { following[artist.uri] = it }
+        }
+        if (artist.imageUrl != null) return@launch
+        val full = runCatching { Spotify.artist(artist.id) }.getOrNull() ?: return@launch
+        stack.indices.filter { stack[it].uri == artist.uri }.forEach { stack[it] = full }
+    }
+
+    fun follow(artist: Collection, on: Boolean) {
+        val before = following[artist.uri]
+        following[artist.uri] = on
+        viewModelScope.launch {
+            try {
+                Spotify.saveToLibrary(listOf(artist.uri), save = on)
+                profile = profile?.let { p ->
+                    p.copy(following = if (on) listOf(artist) + p.following.filterNot { it.uri == artist.uri } else p.following.filterNot { it.uri == artist.uri })
+                }
+            } catch (e: Exception) {
+                if (before == null) following.remove(artist.uri) else following[artist.uri] = before
+                failed(e)
+            }
+        }
+    }
+
+    /** Opens the artist of a song by its URI and name. */
+    fun openArtist(uri: String, name: String) {
+        artistFromUri(uri, name)?.let {
+            showNowPlaying = false
+            open(it)
+        }
+    }
+
+    var profile by mutableStateOf<Profile?>(null)
+        private set
+
+    /** The public playlists the account made: what its Spotify profile shows. */
+    val profilePlaylists: List<Collection>
+        get() = playlists.filter { it.ownedBy(userId) && it.public == true }
+
+    fun openProfile() {
+        open(Collection(id = userId ?: "", uri = "spotify:user:${userId ?: "me"}", name = userName ?: userId ?: "", subtitle = "", imageUrl = profile?.imageUrl, kind = Collection.Kind.Profile))
+        viewModelScope.launch {
+            try {
+                val me = Spotify.me()
+                val following = runCatching { Spotify.followedArtists() }.getOrDefault(emptyList())
+                following.forEach { this@AppViewModel.following[it.uri] = true }
+                profile = Profile(
+                    name = me.optStringOrNull("display_name") ?: me.optString("id"),
+                    imageUrl = me.optJSONArray("images").imageUrl(),
+                    followers = me.optJSONObject("followers")?.let { if (it.has("total")) it.optInt("total") else null },
+                    following = following,
+                )
+            } catch (e: Exception) {
+                failed(e)
+            }
+        }
+    }
+
     fun open(collection: Collection) {
         songFilter = SongFilter()
         stack.add(collection)
+        if (collection.kind == Collection.Kind.Profile) return
+        if (collection.kind == Collection.Kind.Artist) completeArtist(collection)
         if (collection.uri in songs) return
         viewModelScope.launch {
             try {

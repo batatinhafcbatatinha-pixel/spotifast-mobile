@@ -62,4 +62,13 @@ class LibraryTest {
         val mine = arrangeLibrary(items, LibrarySort.Name, LibraryShow.Mine, "", "me", emptyMap())
         assertEquals(listOf("spotify:playlist:a"), mine.map { it.uri })
     }
+
+    @Test
+    fun a_songs_artist_opens_by_its_uri() {
+        val artist = artistFromUri("spotify:artist:abc", "Beatles")
+        assertEquals("abc", artist?.id)
+        assertEquals(Collection.Kind.Artist, artist?.kind)
+        assertEquals(null, artistFromUri("spotify:local:x", "Someone"))
+        assertEquals(null, artistFromUri("spotify:artist:", "Nobody"))
+    }
 }

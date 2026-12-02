@@ -38,6 +38,49 @@ object Spotify {
 
     suspend fun me(): JSONObject = get("/me")
 
+    /** The artists the account follows, at most [max]. */
+    suspend fun followedArtists(max: Int = 200): List<Collection> {
+        val artists = mutableListOf<Collection>()
+        var next: String? = "/me/following?type=artist&limit=50"
+        while (next != null && artists.size < max) {
+            val page = get(next).optJSONObject("artists") ?: break
+            artists += page.optJSONArray("items").objects().map(::parseArtist)
+            next = page.optStringOrNull("next")
+        }
+        return artists
+    }
+
+    suspend fun artist(id: String): Collection = parseArtist(get("/artists/$id"))
+
+    /** Whether each of [uris] is in the library: saved, liked or followed. */
+    suspend fun inLibrary(uris: List<String>): List<Boolean> {
+        val list = URLEncoder.encode(uris.joinToString(","), "UTF-8")
+        val answer = withContext(Dispatchers.IO) { JSONArray(Native.api("GET", "/me/library/contains?uris=$list", null)) }
+        return (0 until answer.length()).map { answer.optBoolean(it) }
+    }
+
+    /**
+     * An artist's releases in [group], newest first. A personal app gets 10
+     * a page, so after the first the rest are asked for a few at a time.
+     */
+    suspend fun artistReleases(id: String, group: ReleaseGroup): List<Collection> {
+        val first = "/artists/$id/albums?include_groups=${group.groups}&limit=$RELEASES_PAGE"
+        val page = get(first)
+        val items = page.optJSONArray("items").objects().toMutableList()
+        val total = page.optInt("total", items.size).coerceAtMost(MAX_RELEASES)
+        val offsets = remainingOffsets(items.size, total, RELEASES_PAGE)
+        for (batch in offsets.chunked(PARALLEL_PAGES)) {
+            val pages = coroutineScope { batch.map { offset -> async { get("$first&offset=$offset") } }.awaitAll() }
+            pages.forEach { items += it.optJSONArray("items").objects() }
+        }
+        return items.map(::parseAlbum).distinctBy { it.uri }
+            .sortedByDescending { it.releaseDate ?: "" }
+            .mapIndexed { i, album -> album.copy(order = i) }
+    }
+
+    private const val RELEASES_PAGE = 10
+    private const val MAX_RELEASES = 300
+
     /** The whole library over the playback session, or null when it cannot be read. */
     suspend fun rootlist(): List<Collection>? = withContext(Dispatchers.IO) {
         runCatching {
@@ -213,5 +256,6 @@ object Spotify {
         Collection.Kind.Album -> albumSongs(collection.id)
         Collection.Kind.Liked -> likedSongs()
         Collection.Kind.Artist -> artistTopSongs(collection.id)
+        Collection.Kind.Profile -> emptyList()
     }
 }

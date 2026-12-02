@@ -197,4 +197,27 @@
         <item quantity="one">%d selecionado</item>
         <item quantity="other">%d selecionados</item>
     </plurals>
+
+    <!-- Artists and the profile -->
+    <string name="popular">Populares</string>
+    <string name="singles_and_eps">Singles e EPs</string>
+    <string name="features">Participações</string>
+    <string name="follow">Seguir</string>
+    <string name="following_artist">Seguindo</string>
+    <string name="your_profile">Seu perfil</string>
+    <string name="following_count">%d seguindo</string>
+    <string name="profile_edit_note">Só os apps do próprio Spotify podem mudar seu nome e sua foto.</string>
+    <string name="nothing_here">Nada aqui.</string>
+    <string name="followed_artists">Artistas que você segue</string>
+    <string name="no_public_playlists">Nenhuma playlist pública ainda.</string>
+    <string name="show_all_popular">Ver tudo</string>
+    <string name="show_less">Ver menos</string>
+    <plurals name="public_playlists">
+        <item quantity="one">%d playlist pública</item>
+        <item quantity="other">%d playlists públicas</item>
+    </plurals>
+    <plurals name="followers">
+        <item quantity="one">%d seguidor</item>
+        <item quantity="other">%d seguidores</item>
+    </plurals>
 </resources>

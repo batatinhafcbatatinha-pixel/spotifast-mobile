@@ -37,6 +37,12 @@ android/
   playlists or Liked Songs (songs already there are left out, as in
   Spotify's apps), or remove them from a playlist you can edit;
   long-press to select several
+- Artists: popular songs (five, or all ten), then their albums, singles
+  and EPs, and the releases they appear on, one tab each; follow and
+  unfollow. The artist's name on Now Playing opens their page
+- Your profile: your picture and name, the public playlists you made
+  (what others see on your Spotify profile) and the artists you follow.
+  Spotify lets only its own apps change the name and picture
 - Search: songs, artists, albums, playlists
 - Playback on the phone through Spotify Connect: play, pause, skip, seek,
   shuffle, repeat, add to queue; the phone shows up as a Connect device

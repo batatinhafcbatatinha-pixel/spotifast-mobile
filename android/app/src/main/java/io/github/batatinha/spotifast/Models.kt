@@ -43,8 +43,14 @@ data class Collection(
     val collaborative: Boolean = false,
     /** Whether the account may add and remove songs, by Spotify's permission service. */
     val canEdit: Boolean = false,
+    /**
+     * For a release: `album`, `single`, `compilation`, or `appears_on`
+     * when it is on an artist's page as a feature.
+     */
+    val group: String? = null,
 ) {
-    enum class Kind { Playlist, Album, Liked, Artist }
+    /** [Profile] is the account's own page, opened like a collection. */
+    enum class Kind { Playlist, Album, Liked, Artist, Profile }
 
     /** Whether the account made this playlist, and may rename, recover and restyle it. */
     fun ownedBy(userId: String?): Boolean =
@@ -234,6 +240,28 @@ fun parseAlbum(o: JSONObject): Collection = Collection(
     kind = Collection.Kind.Album,
     total = o.optInt("total_tracks"),
     releaseDate = o.optStringOrNull("release_date"),
+    group = o.optStringOrNull("album_group") ?: o.optStringOrNull("album_type"),
+)
+
+/** The artist in [uri] (`spotify:artist:…`), named [name], before Spotify says more. */
+fun artistFromUri(uri: String, name: String): Collection? {
+    val id = uri.removePrefix("spotify:artist:").takeIf { it != uri && it.isNotEmpty() } ?: return null
+    return Collection(id = id, uri = uri, name = name, subtitle = "", imageUrl = null, kind = Collection.Kind.Artist)
+}
+
+/** An artist's releases, in the three groups their page shows. */
+enum class ReleaseGroup(val groups: String) {
+    Albums("album,compilation"),
+    Singles("single"),
+    Features("appears_on"),
+}
+
+/** The account's page: who it is, and what it shows others. */
+data class Profile(
+    val name: String,
+    val imageUrl: String?,
+    val followers: Int?,
+    val following: List<Collection>,
 )
 
 fun parseArtist(o: JSONObject): Collection = Collection(

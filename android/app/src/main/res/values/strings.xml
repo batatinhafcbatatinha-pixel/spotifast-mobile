@@ -226,4 +226,27 @@
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
     </plurals>
+
+    <!-- Artists and the profile -->
+    <string name="popular">Popular</string>
+    <string name="singles_and_eps">Singles and EPs</string>
+    <string name="features">Appears on</string>
+    <string name="follow">Follow</string>
+    <string name="following_artist">Following</string>
+    <string name="your_profile">Your profile</string>
+    <string name="following_count">%d following</string>
+    <string name="profile_edit_note">Spotify lets only its own apps change your name and picture.</string>
+    <string name="nothing_here">Nothing here.</string>
+    <string name="followed_artists">Artists you follow</string>
+    <string name="no_public_playlists">No public playlists yet.</string>
+    <string name="show_all_popular">Show all</string>
+    <string name="show_less">Show less</string>
+    <plurals name="public_playlists">
+        <item quantity="one">%d public playlist</item>
+        <item quantity="other">%d public playlists</item>
+    </plurals>
+    <plurals name="followers">
+        <item quantity="one">%d follower</item>
+        <item quantity="other">%d followers</item>
+    </plurals>
 </resources>
