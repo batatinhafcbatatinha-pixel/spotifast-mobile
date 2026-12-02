@@ -444,4 +444,6 @@
         <item quantity="one">%d new song</item>
         <item quantity="other">%d new songs</item>
     </plurals>
+    <string name="any_decade">Any decade</string>
+    <string name="any_genre">Any genre</string>
 </resources>

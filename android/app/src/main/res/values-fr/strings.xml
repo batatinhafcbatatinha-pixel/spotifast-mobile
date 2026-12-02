@@ -415,4 +415,6 @@
         <item quantity="one">%d nouveau titre</item>
         <item quantity="other">%d nouveaux titres</item>
     </plurals>
+    <string name="any_decade">Toutes les décennies</string>
+    <string name="any_genre">Tous les genres</string>
 </resources>

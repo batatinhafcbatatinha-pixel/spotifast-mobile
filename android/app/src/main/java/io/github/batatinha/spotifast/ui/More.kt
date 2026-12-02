@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Shuffle
@@ -188,37 +189,54 @@ fun FolderScreen(vm: AppViewModel, opened: Collection) {
     }
 }
 
-/** Decades and genres to narrow the saved albums. */
+/**
+ * A chip that opens a list to choose one option from; [selected] is the
+ * option chosen now, and [active] marks the chip as narrowing the list.
+ */
+@Composable
+fun SelectChip(label: String, active: Boolean, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected = active,
+            onClick = { open = true },
+            label = { Text(label) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    trailingIcon = if (i == selected) ({ Icon(Icons.Default.Check, null) }) else null,
+                    onClick = { open = false; onSelect(i) },
+                )
+            }
+        }
+    }
+}
+
+/** A decade and a genre to narrow the saved albums, each a select. */
 @Composable
 fun AlbumFilters(vm: AppViewModel) {
     LaunchedEffect(vm.albums.size) { vm.loadAlbumGenres() }
     val decades = vm.albums.mapNotNull { decadeOf(it.releaseDate) }.distinct().sortedDescending()
-    val genres = vm.albums.mapNotNull(vm::genreOf).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(20)
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        decades.forEach { decade ->
-            FilterChip(
-                selected = vm.albumDecade == decade,
-                onClick = { vm.albumDecade = if (vm.albumDecade == decade) null else decade },
-                label = { Text(stringResource(R.string.decade, decade)) },
-            )
-        }
-    }
-    if (genres.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            genres.forEach { genre ->
-                FilterChip(
-                    selected = vm.albumGenre == genre,
-                    onClick = { vm.albumGenre = if (vm.albumGenre == genre) null else genre },
-                    label = { Text(genre) },
-                )
-            }
-        }
+    val genres = vm.albums.mapNotNull(vm::genreOf).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(30)
+    val anyDecade = stringResource(R.string.any_decade)
+    val decadeNames = decades.map { stringResource(R.string.decade, it) }
+    SelectChip(
+        label = vm.albumDecade?.let { stringResource(R.string.decade, it) } ?: anyDecade,
+        active = vm.albumDecade != null,
+        options = listOf(anyDecade) + decadeNames,
+        selected = vm.albumDecade?.let { decades.indexOf(it) + 1 } ?: 0,
+    ) { vm.albumDecade = if (it == 0) null else decades[it - 1] }
+    if (genres.isNotEmpty() || vm.albumGenre != null) {
+        val anyGenre = stringResource(R.string.any_genre)
+        SelectChip(
+            label = vm.albumGenre ?: anyGenre,
+            active = vm.albumGenre != null,
+            options = listOf(anyGenre) + genres,
+            selected = vm.albumGenre?.let { genres.indexOf(it) + 1 } ?: 0,
+        ) { vm.albumGenre = if (it == 0) null else genres[it - 1] }
     }
 }
 

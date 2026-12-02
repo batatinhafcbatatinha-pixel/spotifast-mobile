@@ -453,15 +453,26 @@ private fun LibraryScreen(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LibraryShow.entries.filter { !(vm.hideTalk && it == LibraryShow.Podcasts) }.forEach { show ->
-                FilterChip(
-                    selected = vm.libraryShow == show,
-                    onClick = { vm.libraryShow = if (vm.libraryShow == show) LibraryShow.All else show },
-                    label = { Text(stringResource(show.label)) },
-                )
-            }
+            // Whose: one select, since only one applies at a time.
+            val owners = listOf(LibraryShow.All, LibraryShow.Mine, LibraryShow.BySpotify)
+            val owner = vm.libraryShow.takeIf { it in owners } ?: LibraryShow.All
+            SelectChip(
+                label = stringResource(owner.label),
+                active = owner != LibraryShow.All,
+                options = owners.map { stringResource(it.label) },
+                selected = owners.indexOf(owner),
+            ) { vm.libraryShow = owners[it] }
+            listOf(LibraryShow.Playlists, LibraryShow.Albums, LibraryShow.Podcasts)
+                .filter { !(vm.hideTalk && it == LibraryShow.Podcasts) }
+                .forEach { show ->
+                    FilterChip(
+                        selected = vm.libraryShow == show,
+                        onClick = { vm.libraryShow = if (vm.libraryShow == show) LibraryShow.All else show },
+                        label = { Text(stringResource(show.label)) },
+                    )
+                }
+            if (vm.libraryShow == LibraryShow.Albums) AlbumFilters(vm)
         }
-        if (vm.libraryShow == LibraryShow.Albums) AlbumFilters(vm)
         if (vm.privateListening) {
             Text(
                 stringResource(R.string.private_listening_on),

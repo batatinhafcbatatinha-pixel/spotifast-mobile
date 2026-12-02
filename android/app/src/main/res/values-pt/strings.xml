@@ -415,4 +415,6 @@
         <item quantity="one">%d música nova</item>
         <item quantity="other">%d músicas novas</item>
     </plurals>
+    <string name="any_decade">Qualquer década</string>
+    <string name="any_genre">Qualquer gênero</string>
 </resources>

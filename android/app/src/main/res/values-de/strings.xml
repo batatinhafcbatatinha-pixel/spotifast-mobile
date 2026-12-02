@@ -412,4 +412,6 @@
         <item quantity="one">%d neuer Song</item>
         <item quantity="other">%d neue Songs</item>
     </plurals>
+    <string name="any_decade">Jedes Jahrzehnt</string>
+    <string name="any_genre">Jedes Genre</string>
 </resources>
