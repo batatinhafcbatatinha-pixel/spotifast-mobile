@@ -78,6 +78,10 @@ object Spotify {
             .mapIndexed { i, album -> album.copy(order = i) }
     }
 
+    /** An artist's latest albums and singles, the first page Spotify gives. */
+    suspend fun newestReleases(id: String): List<Collection> =
+        get("/artists/$id/albums?include_groups=album,single&limit=$RELEASES_PAGE").optJSONArray("items").objects().map(::parseAlbum)
+
     private const val RELEASES_PAGE = 10
     private const val MAX_RELEASES = 300
 
@@ -258,7 +262,7 @@ object Spotify {
         Collection.Kind.Artist -> artistTopSongs(collection.id)
         Collection.Kind.Profile -> emptyList()
         Collection.Kind.Show -> showEpisodes(collection)
-        Collection.Kind.Local -> emptyList()
+        Collection.Kind.Local, Collection.Kind.Virtual -> emptyList()
     }
 
     suspend fun savedShows(): List<Collection> =
@@ -299,6 +303,17 @@ object Spotify {
         chunks.drop(1).forEach { chunk ->
             send("POST", "/playlists/$id/items", JSONObject().put("uris", JSONArray(chunk)).toString())
         }
+    }
+
+    /** The best match in Spotify for a title and artist, or null. */
+    suspend fun findTrack(title: String, artist: String): String? {
+        val query = buildString {
+            append("track:").append(title)
+            if (artist.isNotBlank()) append(" artist:").append(artist)
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val found = get("/search?q=$q&type=track&limit=1").optJSONObject("tracks")?.optJSONArray("items").objects()
+        return found.firstOrNull()?.optStringOrNull("uri")
     }
 
     /** A read over the playback session: lyrics or a radio station. */

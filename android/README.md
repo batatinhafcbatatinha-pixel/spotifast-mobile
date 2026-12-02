@@ -63,6 +63,21 @@ android/
   (Spotify then dates every song today, so the app asks first), start a
   radio, share, export as CSV; the whole library exports as JSON.
   Albums can be saved. A "Never heard" filter uses the play log
+- Your own stars and tags on songs and albums, kept on this phone, with
+  filters for them; play counts from the play log on each song row, and
+  a "Most played" sort
+- Smart playlists: rules over Liked Songs (artist, years, never heard,
+  plays, stars, tag) written to Spotify as a private playlist and
+  refreshed once a day when the app opens
+- New releases from the artists you follow, newest first; your history;
+  liked songs in none of your playlists; which of your playlists hold a
+  song; remove duplicates (the same URI only; other versions stay); like
+  every song of an album or playlist; save the queue as a playlist;
+  import a playlist from M3U or CSV (each song looked up in Spotify)
+- "Tired of this song" leaves a song out for 7, 30 or 90 days; albums to
+  listen to later, and a random album on Home
+- The sleep timer fades out over its last 30 seconds and can stop after
+  a number of songs
 - Android Auto lists Liked Songs, your playlists and saved albums; a home
   screen widget shows the song with previous, play and next
 - Search: songs, artists, albums, playlists

@@ -280,4 +280,78 @@
     <string name="local_no_queue">La file d\'attente de Spotify n\'accepte que des titres Spotify.</string>
     <string name="local_edit_note">Cela change l\'affichage du titre dans Spotifast ; le fichier reste tel quel.</string>
     <string name="cover_chosen">Pochette choisie</string>
+
+    <!-- Tools -->
+    <string name="sort_most_played">Les plus écoutés</string>
+    <string name="edit">Modifier</string>
+    <string name="stars">%d étoiles</string>
+    <string name="tags">Tags</string>
+    <string name="tags_hint">rock, détente, sport</string>
+    <string name="tired_of_song">Marre de ce titre</string>
+    <string name="tired_of_song_text">Il reste hors de la lecture un moment, puis revient tout seul.</string>
+    <string name="in_which_playlists">Dans quelles playlists</string>
+    <string name="in_no_playlist">Dans aucune de vos playlists</string>
+    <string name="new_smart_playlist">Nouvelle playlist intelligente</string>
+    <string name="edit_smart_playlist">Modifier la playlist intelligente</string>
+    <string name="smart_from_liked">Choisit parmi vos Titres likés et écrit une playlist privée sur Spotify, mise à jour une fois par jour à l\'ouverture de l\'app.</string>
+    <string name="from_year">À partir de l\'année</string>
+    <string name="to_year">Jusqu\'à l\'année</string>
+    <string name="min_plays">Au moins ce nombre d\'écoutes</string>
+    <string name="min_stars">Au moins ces étoiles</string>
+    <string name="tag">Tag</string>
+    <string name="max_songs">Au plus ce nombre de titres</string>
+    <string name="smart_playlists">Playlists intelligentes</string>
+    <string name="smart_help">Chacune est une playlist Spotify que Spotifast remplit selon vos règles depuis vos Titres likés. Modifiez-la ici, pas sur Spotify : une mise à jour remplace ses titres.</string>
+    <string name="no_smart_playlists">Pas encore de playlist intelligente</string>
+    <string name="not_written_yet">Pas encore écrite</string>
+    <string name="new_releases">Nouveautés</string>
+    <string name="no_releases">Aucune nouveauté des artistes suivis</string>
+    <string name="snoozed_for">Masqué pendant %d jours</string>
+    <string name="history">Historique</string>
+    <string name="liked_not_in_playlists">Likés, dans aucune playlist</string>
+    <string name="no_duplicates">Aucun doublon</string>
+    <string name="queue_playlist_name">File %s</string>
+    <string name="playlist_created">Créée : %s</string>
+    <string name="import_nothing">Aucun titre trouvé dans le fichier</string>
+    <string name="importing">Recherche %1$d sur %2$d…</string>
+    <string name="imported_playlist">Playlist importée</string>
+    <string name="imported">%1$d titres trouvés sur %2$d</string>
+    <string name="smart_description">Créée par les playlists intelligentes de Spotifast</string>
+    <string name="import_playlist">Importer une playlist (M3U ou CSV)</string>
+    <string name="smart_subtitle">Playlists faites par règles</string>
+    <string name="new_releases_subtitle">Le plus récent des artistes suivis</string>
+    <string name="liked_not_in_playlists_subtitle">Titres likés que vous n\'avez mis dans aucune playlist</string>
+    <string name="history_subtitle">Tout ce qui a été écouté, le plus récent d\'abord</string>
+    <string name="remove_duplicates">Supprimer les doublons</string>
+    <string name="like_all">Liker tous les titres</string>
+    <string name="remove_listen_later">Retirer de À écouter plus tard</string>
+    <string name="add_listen_later">À écouter plus tard</string>
+    <string name="rate_and_tag">Étoiles et tags</string>
+    <string name="stars_filter">Étoiles</string>
+    <string name="any_stars">Toutes</string>
+    <string name="any_tag">Tous les tags</string>
+    <string name="listen_later">À écouter plus tard</string>
+    <string name="random_album">Album au hasard</string>
+    <string name="save_queue_as_playlist">Enregistrer comme playlist</string>
+    <string name="sleep_fades">La musique baisse doucement pendant les 30 dernières secondes.</string>
+    <plurals name="for_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="other">%d jours</item>
+    </plurals>
+    <plurals name="duplicates_removed">
+        <item quantity="one">%d doublon supprimé</item>
+        <item quantity="other">%d doublons supprimés</item>
+    </plurals>
+    <plurals name="liked_count">
+        <item quantity="one">%d titre liké</item>
+        <item quantity="other">%d titres likés</item>
+    </plurals>
+    <plurals name="sleep_after_songs_left">
+        <item quantity="one">S\'arrête après encore %d titre</item>
+        <item quantity="other">S\'arrête après encore %d titres</item>
+    </plurals>
+    <plurals name="after_songs">
+        <item quantity="one">Après %d titre</item>
+        <item quantity="other">Après %d titres</item>
+    </plurals>
 </resources>

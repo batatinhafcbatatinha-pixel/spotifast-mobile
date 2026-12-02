@@ -280,4 +280,78 @@
     <string name="local_no_queue">La cola de Spotify solo acepta canciones de Spotify.</string>
     <string name="local_edit_note">Esto cambia cómo se ve la canción en Spotifast; el archivo no cambia.</string>
     <string name="cover_chosen">Portada elegida</string>
+
+    <!-- Tools -->
+    <string name="sort_most_played">Más escuchadas</string>
+    <string name="edit">Editar</string>
+    <string name="stars">%d estrellas</string>
+    <string name="tags">Etiquetas</string>
+    <string name="tags_hint">rock, relax, gimnasio</string>
+    <string name="tired_of_song">Estoy harto de esta canción</string>
+    <string name="tired_of_song_text">Queda fuera de lo que suena un tiempo y luego vuelve sola.</string>
+    <string name="in_which_playlists">En qué playlists</string>
+    <string name="in_no_playlist">En ninguna de tus playlists</string>
+    <string name="new_smart_playlist">Nueva playlist inteligente</string>
+    <string name="edit_smart_playlist">Editar playlist inteligente</string>
+    <string name="smart_from_liked">Elige de tus Canciones que te gustan y escribe una playlist privada en Spotify, actualizada una vez al día al abrir la app.</string>
+    <string name="from_year">Desde el año</string>
+    <string name="to_year">Hasta el año</string>
+    <string name="min_plays">Al menos tantas reproducciones</string>
+    <string name="min_stars">Al menos estas estrellas</string>
+    <string name="tag">Etiqueta</string>
+    <string name="max_songs">Como mucho tantas canciones</string>
+    <string name="smart_playlists">Playlists inteligentes</string>
+    <string name="smart_help">Cada una es una playlist en Spotify que Spotifast llena con tus reglas desde tus Me gusta. Edítala aquí, no en Spotify: al actualizar se reemplazan sus canciones.</string>
+    <string name="no_smart_playlists">Aún no hay playlists inteligentes</string>
+    <string name="not_written_yet">Aún no escrita</string>
+    <string name="new_releases">Novedades</string>
+    <string name="no_releases">No hay novedades de los artistas que sigues</string>
+    <string name="snoozed_for">Oculta durante %d días</string>
+    <string name="history">Historial</string>
+    <string name="liked_not_in_playlists">Me gusta sin playlist</string>
+    <string name="no_duplicates">No hay duplicadas</string>
+    <string name="queue_playlist_name">Cola %s</string>
+    <string name="playlist_created">Creada: %s</string>
+    <string name="import_nothing">No se encontraron canciones en el archivo</string>
+    <string name="importing">Buscando %1$d de %2$d…</string>
+    <string name="imported_playlist">Playlist importada</string>
+    <string name="imported">Encontradas %1$d de %2$d canciones</string>
+    <string name="smart_description">Hecha por las playlists inteligentes de Spotifast</string>
+    <string name="import_playlist">Importar playlist (M3U o CSV)</string>
+    <string name="smart_subtitle">Playlists hechas con reglas</string>
+    <string name="new_releases_subtitle">Lo más nuevo de los artistas que sigues</string>
+    <string name="liked_not_in_playlists_subtitle">Me gusta que no pusiste en ninguna playlist</string>
+    <string name="history_subtitle">Todo lo que sonó, lo más reciente primero</string>
+    <string name="remove_duplicates">Quitar duplicadas</string>
+    <string name="like_all">Dar me gusta a todas</string>
+    <string name="remove_listen_later">Quitar de Escuchar después</string>
+    <string name="add_listen_later">Escuchar después</string>
+    <string name="rate_and_tag">Estrellas y etiquetas</string>
+    <string name="stars_filter">Estrellas</string>
+    <string name="any_stars">Cualquiera</string>
+    <string name="any_tag">Cualquier etiqueta</string>
+    <string name="listen_later">Escuchar después</string>
+    <string name="random_album">Álbum al azar</string>
+    <string name="save_queue_as_playlist">Guardar como playlist</string>
+    <string name="sleep_fades">La música baja poco a poco en los últimos 30 segundos.</string>
+    <plurals name="for_days">
+        <item quantity="one">%d día</item>
+        <item quantity="other">%d días</item>
+    </plurals>
+    <plurals name="duplicates_removed">
+        <item quantity="one">%d duplicada quitada</item>
+        <item quantity="other">%d duplicadas quitadas</item>
+    </plurals>
+    <plurals name="liked_count">
+        <item quantity="one">%d canción con me gusta</item>
+        <item quantity="other">%d canciones con me gusta</item>
+    </plurals>
+    <plurals name="sleep_after_songs_left">
+        <item quantity="one">Para tras %d canción más</item>
+        <item quantity="other">Para tras %d canciones más</item>
+    </plurals>
+    <plurals name="after_songs">
+        <item quantity="one">Tras %d canción</item>
+        <item quantity="other">Tras %d canciones</item>
+    </plurals>
 </resources>

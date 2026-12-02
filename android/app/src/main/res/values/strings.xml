@@ -309,4 +309,78 @@
     <string name="local_no_queue">Spotify\'s queue takes only Spotify songs.</string>
     <string name="local_edit_note">This changes how the song shows in Spotifast; the file stays as it is.</string>
     <string name="cover_chosen">Cover chosen</string>
+
+    <!-- Tools -->
+    <string name="sort_most_played">Most played</string>
+    <string name="edit">Edit</string>
+    <string name="stars">%d stars</string>
+    <string name="tags">Tags</string>
+    <string name="tags_hint">rock, chill, workout</string>
+    <string name="tired_of_song">Tired of this song</string>
+    <string name="tired_of_song_text">It stays out of what plays for a while, then comes back by itself.</string>
+    <string name="in_which_playlists">In which playlists</string>
+    <string name="in_no_playlist">In none of your playlists</string>
+    <string name="new_smart_playlist">New smart playlist</string>
+    <string name="edit_smart_playlist">Edit smart playlist</string>
+    <string name="smart_from_liked">Picks from your Liked Songs and writes a private playlist on Spotify, refreshed once a day when the app opens.</string>
+    <string name="from_year">From year</string>
+    <string name="to_year">To year</string>
+    <string name="min_plays">At least this many plays</string>
+    <string name="min_stars">At least these stars</string>
+    <string name="tag">Tag</string>
+    <string name="max_songs">At most this many songs</string>
+    <string name="smart_playlists">Smart playlists</string>
+    <string name="smart_help">Each one is a playlist on Spotify that Spotifast fills by your rules from Liked Songs. Edit it here, not on Spotify: a refresh replaces its songs.</string>
+    <string name="no_smart_playlists">No smart playlists yet</string>
+    <string name="not_written_yet">Not written yet</string>
+    <string name="new_releases">New releases</string>
+    <string name="no_releases">No releases from the artists you follow</string>
+    <string name="snoozed_for">Hidden for %d days</string>
+    <string name="history">History</string>
+    <string name="liked_not_in_playlists">Liked, in no playlist</string>
+    <string name="no_duplicates">No duplicates</string>
+    <string name="queue_playlist_name">Queue %s</string>
+    <string name="playlist_created">Made %s</string>
+    <string name="import_nothing">No songs found in that file</string>
+    <string name="importing">Looking up %1$d of %2$d…</string>
+    <string name="imported_playlist">Imported playlist</string>
+    <string name="imported">Found %1$d of %2$d songs</string>
+    <string name="smart_description">Made by Spotifast\'s smart playlists</string>
+    <string name="import_playlist">Import playlist (M3U or CSV)</string>
+    <string name="smart_subtitle">Playlists made by rules</string>
+    <string name="new_releases_subtitle">Newest from the artists you follow</string>
+    <string name="liked_not_in_playlists_subtitle">Liked songs you have not put in a playlist</string>
+    <string name="history_subtitle">Everything played, newest first</string>
+    <string name="remove_duplicates">Remove duplicates</string>
+    <string name="like_all">Like all songs</string>
+    <string name="remove_listen_later">Remove from Listen later</string>
+    <string name="add_listen_later">Listen later</string>
+    <string name="rate_and_tag">Stars and tags</string>
+    <string name="stars_filter">Stars</string>
+    <string name="any_stars">Any</string>
+    <string name="any_tag">Any tag</string>
+    <string name="listen_later">Listen later</string>
+    <string name="random_album">Random album</string>
+    <string name="save_queue_as_playlist">Save as playlist</string>
+    <string name="sleep_fades">The music fades out over the last 30 seconds.</string>
+    <plurals name="for_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="duplicates_removed">
+        <item quantity="one">Removed %d duplicate</item>
+        <item quantity="other">Removed %d duplicates</item>
+    </plurals>
+    <plurals name="liked_count">
+        <item quantity="one">Liked %d song</item>
+        <item quantity="other">Liked %d songs</item>
+    </plurals>
+    <plurals name="sleep_after_songs_left">
+        <item quantity="one">Stops after %d more song</item>
+        <item quantity="other">Stops after %d more songs</item>
+    </plurals>
+    <plurals name="after_songs">
+        <item quantity="one">After %d song</item>
+        <item quantity="other">After %d songs</item>
+    </plurals>
 </resources>

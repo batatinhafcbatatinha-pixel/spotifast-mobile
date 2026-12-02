@@ -47,6 +47,14 @@ fun HomeScreen(vm: AppViewModel) {
             shelf(R.string.made_for_you, vm.madeForYou, vm)
             shelf(R.string.your_top_artists, vm.homeArtists.map(vm::look), vm)
             shelf(R.string.your_playlists, vm.playlists.filter { it.ownedBy(vm.me) }.take(20), vm)
+            shelf(R.string.listen_later, vm.listenLater, vm)
+            if (vm.albums.isNotEmpty() || vm.listenLater.isNotEmpty()) {
+                item {
+                    androidx.compose.material3.OutlinedButton(onClick = vm::randomAlbum, modifier = Modifier.padding(16.dp)) {
+                        Text(stringResource(R.string.random_album))
+                    }
+                }
+            }
             shelf(R.string.podcasts, vm.shows.take(20), vm)
         }
     }

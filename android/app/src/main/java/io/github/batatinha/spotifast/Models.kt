@@ -50,7 +50,7 @@ data class Collection(
     val group: String? = null,
 ) {
     /** [Profile] is the account's own page, opened like a collection. */
-    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show, Local }
+    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show, Local, Virtual }
 
     /** Whether the account made this playlist, and may rename, recover and restyle it. */
     fun ownedBy(userId: String?): Boolean =
@@ -114,6 +114,8 @@ data class PlayerState(
     val repeat: String = "off",
     val activeClient: String = "",
     val error: String? = null,
+    /** 0 to 65535, librespot's volume. */
+    val volume: Int = 65535,
 ) {
     /** The position now, carried forward from the last report while playing. */
     fun positionNow(now: Long = System.currentTimeMillis()): Long {
@@ -148,6 +150,7 @@ data class PlayerState(
                 repeat = o.optString("repeat", "off"),
                 activeClient = o.optString("active_client"),
                 error = o.optStringOrNull("error"),
+                volume = o.optInt("volume", 65535),
             )
         }
     }

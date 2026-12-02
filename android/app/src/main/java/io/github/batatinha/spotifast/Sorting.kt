@@ -40,6 +40,7 @@ enum class SongSort(@StringRes val label: Int) {
     Newest(R.string.sort_newest),
     Oldest(R.string.sort_oldest),
     Popular(R.string.sort_popular),
+    MostPlayed(R.string.sort_most_played),
 }
 
 enum class LengthFilter(@StringRes val label: Int, val range: LongRange) {
@@ -55,8 +56,12 @@ data class SongFilter(
     val hideExplicit: Boolean = false,
     /** Only songs this account has no play of in the play log. */
     val neverHeard: Boolean = false,
+    /** Only songs the listener gave at least this many stars. */
+    val minStars: Int = 0,
+    /** Only songs the listener tagged so; blank for any. */
+    val tag: String = "",
 ) {
-    val active: Boolean get() = text.isNotBlank() || length != LengthFilter.Any || hideExplicit || neverHeard
+    val active: Boolean get() = text.isNotBlank() || length != LengthFilter.Any || hideExplicit || neverHeard || minStars > 0 || tag.isNotBlank()
 }
 
 private fun key(text: String) = text.trim().lowercase()
@@ -103,7 +108,14 @@ fun arrangeLibrary(
     }
 }
 
-fun arrangeSongs(songs: List<Song>, sort: SongSort, filter: SongFilter, heard: Set<String> = emptySet()): List<Song> {
+fun arrangeSongs(
+    songs: List<Song>,
+    sort: SongSort,
+    filter: SongFilter,
+    heard: Set<String> = emptySet(),
+    plays: Map<String, Int> = emptyMap(),
+    ratings: Map<String, Rating> = emptyMap(),
+): List<Song> {
     val shown = songs.filter { song ->
         (filter.text.isBlank() ||
             key(song.name).contains(key(filter.text)) ||
@@ -111,7 +123,9 @@ fun arrangeSongs(songs: List<Song>, sort: SongSort, filter: SongFilter, heard: S
             key(song.album).contains(key(filter.text))) &&
             song.durationMs in filter.length.range &&
             !(filter.hideExplicit && song.explicit) &&
-            !(filter.neverHeard && song.uri in heard)
+            !(filter.neverHeard && song.uri in heard) &&
+            (ratings[song.uri]?.stars ?: 0) >= filter.minStars &&
+            (filter.tag.isBlank() || ratings[song.uri]?.tags?.any { it.equals(filter.tag, ignoreCase = true) } == true)
     }
     return when (sort) {
         SongSort.Default -> shown.sortedBy { it.order }
@@ -125,6 +139,7 @@ fun arrangeSongs(songs: List<Song>, sort: SongSort, filter: SongFilter, heard: S
         SongSort.Newest -> shown.sortedByDescending { it.releaseDate ?: "" }
         SongSort.Oldest -> shown.sortedBy { it.releaseDate ?: "￿" }
         SongSort.Popular -> shown.sortedByDescending { it.popularity }
+        SongSort.MostPlayed -> shown.sortedWith(compareByDescending<Song> { plays[it.uri] ?: 0 }.thenBy { it.order })
     }
 }
 

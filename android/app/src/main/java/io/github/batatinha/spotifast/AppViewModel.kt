@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -173,14 +174,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val library: List<Collection> get() = arrangedLibrary.value
 
     fun shownSongs(collection: Collection): List<Song>? =
-        songs[collection.uri]?.let { arrangeSongs(it, songSort, songFilter, heard) }
+        songs[collection.uri]?.let { arrangeSongs(it, songSort, songFilter, heard, playCounts, ratings) }
+
+    /** Each song's number of plays in the play log. */
+    var playCounts by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
 
     /** Every song with a play in the play log, for the "never heard" filter. */
     var heard by mutableStateOf<Set<String>>(emptySet())
         private set
 
     fun refreshHeard() = viewModelScope.launch {
-        heard = withContext(Dispatchers.Default) { PlayLog.plays().mapTo(HashSet()) { it.uri } }
+        val plays = withContext(Dispatchers.Default) { PlayLog.plays() }
+        heard = plays.mapTo(HashSet()) { it.uri }
+        playCounts = withContext(Dispatchers.Default) { playCounts(plays) }
     }
 
     private fun loadPlayed() = viewModelScope.launch { readRecentlyPlayed() }
@@ -347,6 +354,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             shows = runCatching { Spotify.savedShows() }.getOrDefault(shows)
             loadPlayed()
             loadHome()
+            refreshSmartPlaylists(onlyStale = true)
         } catch (e: Exception) {
             failed(e)
         }
@@ -657,26 +665,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var sleepJob: Job? = null
 
-    /** Pauses after [minutes], at the end of the song for [SLEEP_END_OF_SONG], or never for null. */
-    fun setSleep(minutes: Int?) {
+    /** Songs left before the sleep timer pauses, when it counts songs. */
+    var sleepSongsLeft by mutableStateOf<Int?>(null)
+        private set
+
+    /**
+     * Pauses after [minutes], or after [songs] songs end, or never when
+     * both are null. The volume fades out over the last [SLEEP_FADE_MS]
+     * and is put back once paused.
+     */
+    fun setSleep(minutes: Int?, songs: Int? = null) {
+        if (minutes == SLEEP_END_OF_SONG) return setSleep(null, 1)
         sleepJob?.cancel()
         sleepAt = null
-        if (minutes == null) return
-        val song = player.track?.uri
-        sleepAt = if (minutes == SLEEP_END_OF_SONG) SLEEP_END_OF_SONG.toLong() else System.currentTimeMillis() + minutes * 60_000L
+        sleepSongsLeft = null
+        if (minutes == null && songs == null) return
+        if (songs != null) {
+            sleepAt = SLEEP_END_OF_SONG.toLong()
+            sleepSongsLeft = songs
+        } else {
+            sleepAt = System.currentTimeMillis() + minutes!! * 60_000L
+        }
         sleepJob = viewModelScope.launch {
+            var song = player.track?.uri
+            var volume: Int? = null
             while (true) {
                 delay(1_000)
-                val due = if (minutes == SLEEP_END_OF_SONG) {
-                    val now = runCatching { PlayerState.parse(io { Playback.state() }) }.getOrNull()
-                    now?.track?.uri != song
-                } else {
-                    System.currentTimeMillis() >= (sleepAt ?: 0L)
+                val now = runCatching { PlayerState.parse(io { Playback.state() }) }.getOrNull() ?: continue
+                if (songs != null && now.track?.uri != song) {
+                    song = now.track?.uri
+                    sleepSongsLeft = (sleepSongsLeft ?: 1) - 1
+                    if ((sleepSongsLeft ?: 0) <= 0) break
                 }
-                if (due) break
+                val left = if (songs != null) {
+                    if ((sleepSongsLeft ?: 0) == 1) (now.track?.durationMs ?: 0) - now.positionNow() else Long.MAX_VALUE
+                } else {
+                    (sleepAt ?: 0L) - System.currentTimeMillis()
+                }
+                if (left <= 0) break
+                if (left < SLEEP_FADE_MS && now.playing) {
+                    val start = volume ?: now.volume.also { volume = it }
+                    val level = (start * left / SLEEP_FADE_MS).toInt().coerceIn(0, 65535)
+                    runCatching { io { Native.command("{\"cmd\":\"volume\",\"value\":$level}") } }
+                }
             }
             sleepAt = null
+            sleepSongsLeft = null
             runCatching { io { Playback.command("{\"cmd\":\"pause\"}") } }
+            volume?.let { start ->
+                delay(500)
+                runCatching { io { Native.command("{\"cmd\":\"volume\",\"value\":$start}") } }
+            }
         }
     }
 
@@ -835,9 +874,271 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ----- Stars and tags -----
+
+    var ratings by mutableStateOf(Rating.mapFrom(prefs.getString("ratings", null)))
+        private set
+
+    fun rate(uri: String, rating: Rating) {
+        ratings = if (rating.isEmpty) ratings - uri else ratings + (uri to rating)
+        prefs.edit().putString("ratings", Rating.store(ratings)).apply()
+    }
+
+    /** Every tag given so far, for the filter. */
+    val allTags: List<String> get() = ratings.values.flatMap { it.tags }.distinctBy { it.lowercase() }.sorted()
+
+    // ----- Tired of a song -----
+
+    /** Leaves [song] out of what plays for [days] days. */
+    fun snooze(song: Song, days: Int) {
+        val until = System.currentTimeMillis() + days * 24L * 60 * 60 * 1000
+        saveBlocklist(blocklist.current().copy(snoozed = blocklist.snoozed + (song.uri to ("${song.name} · ${song.artists}" to until))))
+        notice = Notice(text(R.string.snoozed_for, days))
+    }
+
+    // ----- Albums to hear later -----
+
+    var listenLater by mutableStateOf(
+        runCatching { JSONArray(prefs.getString("listen_later", "[]")) }.getOrNull().objects().mapNotNull(::collectionFromJson),
+    )
+        private set
+
+    fun setListenLater(album: Collection, on: Boolean) {
+        listenLater = if (on) listOf(album) + listenLater.filterNot { it.uri == album.uri } else listenLater.filterNot { it.uri == album.uri }
+        prefs.edit().putString("listen_later", JSONArray(listenLater.map(::collectionToJson)).toString()).apply()
+    }
+
+    /** Opens and plays an album picked at random from the saved and the ones to hear later. */
+    fun randomAlbum() {
+        val album = (albums + listenLater).distinctBy { it.uri }.randomOrNull() ?: return
+        open(album)
+        play(album, null)
+    }
+
+    // ----- Lists made on the phone -----
+
+    private fun virtual(id: Int, key: String) = Collection(
+        id = key, uri = "spotifast:$key", name = text(id), subtitle = "", imageUrl = null, kind = Collection.Kind.Virtual,
+    )
+
+    val history: Collection get() = virtual(R.string.history, "history")
+    val orphans: Collection get() = virtual(R.string.liked_not_in_playlists, "orphans")
+    val releasesFeed: Collection get() = virtual(R.string.new_releases, "releases")
+    val smartPage: Collection get() = virtual(R.string.smart_playlists, "smart")
+
+    private fun loadVirtual(collection: Collection) = viewModelScope.launch {
+        when (collection.id) {
+            "history" -> songs[collection.uri] = withContext(Dispatchers.Default) {
+                PlayLog.plays().mapIndexed { i, play -> play.toSong(i) }
+            }
+            "orphans" -> {
+                songs.remove(collection.uri)
+                try {
+                    val liked = songs[liked.uri] ?: Spotify.likedSongs().also { songs[liked.uri] = it }
+                    val inPlaylists = allPlaylistSongs { done, total -> songsLoading[collection.uri] = done to total }
+                    songs[collection.uri] = liked.filterNot { it.uri in inPlaylists.keys }
+                } catch (e: Exception) {
+                    songs[collection.uri] = emptyList()
+                    failed(e)
+                } finally {
+                    songsLoading.remove(collection.uri)
+                }
+            }
+            "releases" -> loadReleasesFeed()
+        }
+    }
+
+    /**
+     * Which of the account's own and shared playlists hold each song, by
+     * URI, reading the songs of those not read yet, [onProgress] as it goes.
+     */
+    private suspend fun allPlaylistSongs(onProgress: (Int, Int) -> Unit): Map<String, List<Collection>> {
+        val lists = editablePlaylists
+        val index = HashMap<String, MutableList<Collection>>()
+        lists.forEachIndexed { i, playlist ->
+            onProgress(i, lists.size)
+            val list = songs[playlist.uri] ?: runCatching { Spotify.songs(playlist) }.getOrNull()?.also {
+                if (stack.none { open -> open.uri == playlist.uri }) songs[playlist.uri] = it
+            }.orEmpty()
+            list.forEach { song -> index.getOrPut(song.uri) { mutableListOf() }.let { if (playlist !in it) it += playlist } }
+        }
+        return index
+    }
+
+    /** The playlists holding the song asked about, null while being found. */
+    var containing by mutableStateOf<Pair<Song, List<Collection>?>?>(null)
+
+    fun findPlaylistsWith(song: Song) = viewModelScope.launch {
+        containing = song to null
+        val index = allPlaylistSongs { _, _ -> }
+        if (containing?.first == song) containing = song to index[song.uri].orEmpty()
+    }
+
+    // ----- New releases -----
+
+    var releasesFeedItems by mutableStateOf<List<Collection>?>(null)
+        private set
+    private var releasesFeedJob: Job? = null
+
+    /**
+     * The newest albums and singles of the artists the account follows,
+     * newest first, a few artists at a time, once per session.
+     */
+    fun loadReleasesFeed() {
+        if (releasesFeedItems != null || releasesFeedJob?.isActive == true) return
+        releasesFeedJob = viewModelScope.launch {
+            val artists = runCatching { Spotify.followedArtists(max = 60) }.getOrDefault(emptyList())
+            val found = mutableListOf<Collection>()
+            for (batch in artists.chunked(4)) {
+                val pages = kotlinx.coroutines.coroutineScope {
+                    batch.map { artist ->
+                        async { runCatching { Spotify.newestReleases(artist.id) }.getOrDefault(emptyList()) }
+                    }.map { it.await() }
+                }
+                pages.forEach { found += it }
+                releasesFeedItems = found.distinctBy { it.uri }.sortedByDescending { it.releaseDate ?: "" }
+            }
+            releasesFeedItems = found.distinctBy { it.uri }.sortedByDescending { it.releaseDate ?: "" }
+        }
+    }
+
+    // ----- Playlist tools -----
+
+    /** Removes the second and later copies of each song listed more than once. */
+    fun removeDuplicates(collection: Collection) {
+        val before = songs[collection.uri]?.sortedBy { it.order } ?: return
+        val firsts = duplicates(before)
+        if (firsts.isEmpty()) {
+            notice = Notice(text(R.string.no_duplicates))
+            return
+        }
+        val kept = before.filterIndexed { i, song -> song.uri !in firsts || firsts[song.uri] == i }
+        songs[collection.uri] = kept.mapIndexed { i, song -> song.copy(order = i) }
+        replace(collection.copy(total = kept.size))
+        viewModelScope.launch {
+            try {
+                // Spotify removes a song by URI, every copy. With every copy of
+                // each gone, one goes back where the first was, from the top down.
+                Spotify.removeSongs(collection.id, firsts.keys.toList())
+                for ((place, uri) in kept.withIndex().filter { it.value.uri in firsts }.map { it.index to it.value.uri }) {
+                    Spotify.addSongs(collection.id, listOf(uri), position = place)
+                }
+                notice = Notice(plural(R.plurals.duplicates_removed, before.size - kept.size))
+            } catch (e: Exception) {
+                songs[collection.uri] = before
+                failed(e)
+            }
+        }
+    }
+
+    /** Likes every song of [collection]. */
+    fun likeAll(collection: Collection) = viewModelScope.launch {
+        try {
+            val list = songs[collection.uri] ?: Spotify.songs(collection)
+            val uris = list.filter { it.uri.startsWith("spotify:track:") }.map { it.uri }.distinct()
+            Spotify.saveToLibrary(uris, save = true)
+            uris.forEach { likedSongs[it] = true }
+            forget(liked)
+            notice = Notice(plural(R.plurals.liked_count, uris.size))
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    /** Makes a playlist of what plays now and what is queued. */
+    fun saveQueue(songs: List<Song>) {
+        val uris = songs.filter { it.uri.startsWith("spotify:") }.map { it.uri }
+        if (uris.isEmpty()) return
+        val name = text(R.string.queue_playlist_name, java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date()))
+        createPlaylist(name, "", false, uris) { notice = Notice(text(R.string.playlist_created, it.name)) }
+    }
+
+    /**
+     * Makes a playlist from an M3U or CSV file: each track is looked for
+     * in Spotify by title and artist; those not found are counted.
+     */
+    fun importPlaylist(target: android.net.Uri, fileName: String) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        try {
+            val text = io { app.contentResolver.openInputStream(target)?.use { String(it.readBytes(), Charsets.UTF_8) } } ?: return@launch
+            val tracks = parseImport(text)
+            if (tracks.isEmpty()) {
+                error = text(R.string.import_nothing)
+                return@launch
+            }
+            val uris = mutableListOf<String>()
+            tracks.forEachIndexed { i, track ->
+                busy = text(R.string.importing, i + 1, tracks.size)
+                runCatching { Spotify.findTrack(track.title, track.artist) }.getOrNull()?.let { uris += it }
+            }
+            busy = null
+            val name = fileName.substringBeforeLast('.').ifBlank { text(R.string.imported_playlist) }
+            createPlaylist(name, "", false, uris.distinct()) {
+                notice = Notice(text(R.string.imported, uris.size, tracks.size))
+                open(it)
+            }
+        } catch (e: Exception) {
+            failed(e)
+        } finally {
+            busy = null
+        }
+    }
+
+    // ----- Smart playlists -----
+
+    var smartRules by mutableStateOf(SmartRules.listFrom(prefs.getString("smart_playlists", null)))
+        private set
+
+    private fun storeSmart(list: List<SmartRules>) {
+        smartRules = list
+        prefs.edit().putString("smart_playlists", SmartRules.store(list)).apply()
+    }
+
+    /** Saves [rules] (replacing [old], if any) and writes its playlist to Spotify. */
+    fun saveSmart(rules: SmartRules, old: SmartRules? = null) {
+        val kept = rules.copy(playlistId = old?.playlistId)
+        storeSmart(smartRules.map { if (it == old) kept else it }.let { if (old == null) it + kept else it })
+        viewModelScope.launch { writeSmart(kept) }
+    }
+
+    fun deleteSmart(rules: SmartRules) = storeSmart(smartRules - rules)
+
+    /** Writes every smart playlist again; with [onlyStale], those not written for a day. */
+    fun refreshSmartPlaylists(onlyStale: Boolean = false) = viewModelScope.launch {
+        val day = 24L * 60 * 60 * 1000
+        smartRules.filter { !onlyStale || System.currentTimeMillis() - it.updatedAt > day }.forEach { writeSmart(it) }
+    }
+
+    private suspend fun writeSmart(rules: SmartRules) {
+        try {
+            val liked = songs[liked.uri] ?: Spotify.likedSongs().also { songs[liked.uri] = it }
+            val plays = withContext(Dispatchers.Default) { playCounts(PlayLog.plays()) }
+            val chosen = withContext(Dispatchers.Default) { applyRules(rules, liked, plays, ratings) }.map { it.uri }
+            var id = rules.playlistId?.takeIf { pid -> playlists.any { it.id == pid } }
+            if (id == null) {
+                val made = Spotify.createPlaylist(rules.name, text(R.string.smart_description), false).copy(
+                    ownerId = userId, subtitle = userName ?: userId ?: "", public = false, canEdit = true,
+                )
+                playlists = listOf(made) + playlists
+                id = made.id
+            }
+            Spotify.replaceSongs(id, chosen)
+            val written = rules.copy(playlistId = id, updatedAt = System.currentTimeMillis())
+            storeSmart(smartRules.map { if (it.name == rules.name && it.playlistId == rules.playlistId) written else it })
+            playlists.firstOrNull { it.id == id }?.let { forget(it); replace(it.copy(total = chosen.size)) }
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
     fun open(collection: Collection) {
         songFilter = SongFilter()
         refreshHeard()
+        if (collection.kind == Collection.Kind.Virtual) {
+            stack.add(collection)
+            loadVirtual(collection)
+            return
+        }
         if (collection.kind == Collection.Kind.Local) {
             stack.add(collection)
             loadLocal()
@@ -1288,7 +1589,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // An artist's context ignores the song chosen, so its top songs go as a list.
         // Spotify's context would play blocked songs, so a list with any goes song by song.
         val blocks = shown.any { blocklist.blocks(it) }
-        if (songSort == SongSort.Default && !songFilter.active && !blocks && collection.kind != Collection.Kind.Artist) {
+        val listed = collection.kind == Collection.Kind.Artist || collection.kind == Collection.Kind.Virtual
+        if (songSort == SongSort.Default && !songFilter.active && !blocks && !listed) {
             play(collection, index?.let { shown.getOrNull(it) }, shuffle)
             return
         }
@@ -1301,7 +1603,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = text(R.string.set_up_playback_first)
             return
         }
-        val playable = shown.filter { it.playable && (!blocklist.blocks(it) || index?.let(shown::getOrNull) == it) }
+        val playable = shown.filter { it.playable && !it.isLocal() && (!blocklist.blocks(it) || index?.let(shown::getOrNull) == it) }
         if (playable.isEmpty()) return
         val start = index?.let { playable.indexOf(shown[it]) }?.coerceAtLeast(0) ?: 0
         val uris = JSONArray()
@@ -1377,6 +1679,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 const val SLEEP_END_OF_SONG = -1
+
+/** How long the sleep timer takes to fade the music out. */
+const val SLEEP_FADE_MS = 30_000L
 
 private fun songJson(song: Song): JSONObject = JSONObject()
     .put("uri", song.uri)

@@ -1,5 +1,12 @@
 package io.github.batatinha.spotifast.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Snooze
 import android.content.Context
 import android.content.Intent
 import androidx.compose.material.icons.Icons
@@ -59,6 +66,27 @@ fun SongMenuItems(vm: AppViewModel, song: Song, close: () -> Unit) {
             onClick = { close(); share(context, song.uri, song.name) },
         )
     }
+    var rating by remember { mutableStateOf(false) }
+    var snoozing by remember { mutableStateOf(false) }
+    if (rating) RateDialog(vm, song.uri, song.name) { rating = false; close() }
+    if (snoozing) SnoozeDialog(vm, song) { snoozing = false; close() }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.rate_and_tag)) },
+        leadingIcon = { Icon(Icons.Default.Star, null) },
+        onClick = { rating = true },
+    )
+    if (spotifySong) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.in_which_playlists)) },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            onClick = { close(); vm.findPlaylistsWith(song) },
+        )
+    }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.tired_of_song)) },
+        leadingIcon = { Icon(Icons.Default.Snooze, null) },
+        onClick = { snoozing = true },
+    )
     val songBlocked = song.uri in vm.blocklist.songs
     DropdownMenuItem(
         text = { Text(stringResource(if (songBlocked) R.string.unblock_song else R.string.block_song)) },

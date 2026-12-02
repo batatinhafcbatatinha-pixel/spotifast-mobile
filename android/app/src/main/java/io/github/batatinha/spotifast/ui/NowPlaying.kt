@@ -330,6 +330,9 @@ private fun QueueView(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadQueue() }
     SheetTitle(stringResource(R.string.queue))
     val songs = vm.queueSongs
+    if (!songs.isNullOrEmpty()) {
+        androidx.compose.material3.TextButton(onClick = { vm.saveQueue(songs) }) { Text(stringResource(R.string.save_queue_as_playlist)) }
+    }
     when {
         songs == null -> CircularProgressIndicator()
         songs.isEmpty() -> Text(stringResource(R.string.queue_empty), color = Muted)
@@ -394,8 +397,11 @@ private fun SleepTimerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         text = {
             Column {
                 vm.sleepAt?.let { at ->
+                    val songsLeft = vm.sleepSongsLeft
                     Text(
-                        if (at == SLEEP_END_OF_SONG.toLong()) {
+                        if (songsLeft != null && songsLeft > 1) {
+                            androidx.compose.ui.res.pluralStringResource(R.plurals.sleep_after_songs_left, songsLeft, songsLeft)
+                        } else if (at == SLEEP_END_OF_SONG.toLong()) {
                             stringResource(R.string.sleep_at_end_of_song)
                         } else {
                             stringResource(R.string.sleep_in, ((at - System.currentTimeMillis()) / 60_000 + 1).toInt())
@@ -410,6 +416,18 @@ private fun SleepTimerDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().clickable { vm.setSleep(minutes); onDismiss() }.padding(vertical = 12.dp),
                     )
                 }
+                listOf(3, 5, 10).forEach { count ->
+                    Text(
+                        androidx.compose.ui.res.pluralStringResource(R.plurals.after_songs, count, count),
+                        modifier = Modifier.fillMaxWidth().clickable { vm.setSleep(null, count); onDismiss() }.padding(vertical = 12.dp),
+                    )
+                }
+                Text(
+                    stringResource(R.string.sleep_fades),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
         },
         confirmButton = {
