@@ -240,7 +240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             while (true) {
                 if (visible) {
-                    val json = runCatching { io { Native.playerState() } }.getOrNull()
+                    val json = runCatching { io { Playback.state() } }.getOrNull()
                     if (json != null) report(PlayerState.parse(json))
                 }
                 delay(500)
@@ -496,7 +496,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val order = withContext(Dispatchers.Default) {
             smartShuffle(shown.filter { it.playable && !blocklist.blocks(it) }, plays)
         }
-        playList(order, 0)
+        if (order.firstOrNull()?.isLocal() == true) playLocal(order, 0) else playList(order, 0)
     }
 
     // ----- Artist pictures chosen on this phone -----
@@ -668,7 +668,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(1_000)
                 val due = if (minutes == SLEEP_END_OF_SONG) {
-                    val now = runCatching { PlayerState.parse(io { Native.playerState() }) }.getOrNull()
+                    val now = runCatching { PlayerState.parse(io { Playback.state() }) }.getOrNull()
                     now?.track?.uri != song
                 } else {
                     System.currentTimeMillis() >= (sleepAt ?: 0L)
@@ -676,7 +676,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (due) break
             }
             sleepAt = null
-            runCatching { io { Native.command("{\"cmd\":\"pause\"}") } }
+            runCatching { io { Playback.command("{\"cmd\":\"pause\"}") } }
         }
     }
 
@@ -776,9 +776,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } ?: error("could not write")
     }
 
+    // ----- Music stored on the phone -----
+
+    /** The phone's own music, opened like a playlist. */
+    val local: Collection
+        get() = Collection(id = "local", uri = "local:all", name = text(R.string.on_this_phone), subtitle = "", imageUrl = null, kind = Collection.Kind.Local)
+
+    private var localEdits: Map<String, LocalEdit> =
+        runCatching { JSONObject(prefs.getString("local_edits", "{}")!!) }.getOrNull()?.let { o ->
+            o.keys().asSequence().associateWith { LocalEdit.fromJson(o.getJSONObject(it)) }
+        } ?: emptyMap()
+
+    /** Reads the phone's music again, with what the listener changed applied. */
+    fun loadLocal() = viewModelScope.launch {
+        val app = getApplication<Application>()
+        songs[local.uri] = try {
+            withContext(Dispatchers.IO) { LocalMusic.read(app, localEdits) }
+        } catch (e: Exception) {
+            failed(e)
+            emptyList()
+        }
+    }
+
+    /** Changes how a song on the phone is shown; a null field goes back to its tags. */
+    fun editLocal(song: Song, title: String, artist: String, album: String, picture: android.net.Uri?) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        var image = localEdits[song.uri]?.imageUrl
+        if (picture != null) {
+            val jpeg = withContext(Dispatchers.Default) { runCatching { coverJpeg(app, picture) }.getOrNull() }
+            if (jpeg == null) {
+                error = text(R.string.cover_unreadable)
+            } else {
+                val dir = java.io.File(app.filesDir, "local-covers")
+                val id = song.uri.removePrefix(LOCAL_PREFIX)
+                val file = java.io.File(dir, "$id-${System.currentTimeMillis()}.jpg")
+                io {
+                    dir.listFiles { f -> f.name.startsWith("$id-") }?.forEach { it.delete() }
+                    dir.mkdirs()
+                    file.writeBytes(jpeg)
+                }
+                image = android.net.Uri.fromFile(file).toString()
+            }
+        }
+        localEdits = localEdits + (song.uri to LocalEdit(title.trim().ifEmpty { null }, artist.trim().ifEmpty { null }, album.trim().ifEmpty { null }, image))
+        prefs.edit().putString("local_edits", JSONObject(localEdits.mapValues { it.value.toJson() }).toString()).apply()
+        loadLocal()
+    }
+
+    /** Plays songs stored on the phone from [index], with Android's own player. */
+    fun playLocal(shown: List<Song>, index: Int) = viewModelScope.launch {
+        val list = shown.filter { !blocklist.blocks(it) || it == shown.getOrNull(index) }
+        val start = shown.getOrNull(index)?.let(list::indexOf)?.coerceAtLeast(0) ?: 0
+        try {
+            io { Playback.playLocal(getApplication(), list, start) }
+            report(PlayerState.parse(io { Playback.state() }))
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
     fun open(collection: Collection) {
         songFilter = SongFilter()
         refreshHeard()
+        if (collection.kind == Collection.Kind.Local) {
+            stack.add(collection)
+            loadLocal()
+            return
+        }
         stack.add(collection)
         if (collection.kind == Collection.Kind.Profile) return
         if (collection.kind == Collection.Kind.Artist) completeArtist(collection)
@@ -1158,6 +1222,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player = shown
         expectation = waiting
         followCover()
+        PlayerWidget.render(getApplication(), reported)
         // A blocked song or artist is skipped as soon as it starts, from
         // whatever told this phone to play it.
         val track = reported.track
@@ -1182,11 +1247,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         try {
             ensureConnected()
-            io { Native.command(json.toString()) }
+            io { Playback.command(json.toString()) }
             // Ask often for a moment, so the result appears as soon as the
             // player has it rather than at the next half-second poll.
             repeat(FAST_POLLS) {
-                report(PlayerState.parse(io { Native.playerState() }))
+                report(PlayerState.parse(io { Playback.state() }))
                 if (expectation == null && it >= 2) return@launch
                 delay(100)
             }
@@ -1216,6 +1281,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * the songs go as a list in the order on screen.
      */
     fun playShown(collection: Collection, shown: List<Song>, index: Int?, shuffle: Boolean = false) {
+        if (collection.kind == Collection.Kind.Local) {
+            playLocal(shown, index ?: 0)
+            return
+        }
         // An artist's context ignores the song chosen, so its top songs go as a list.
         // Spotify's context would play blocked songs, so a list with any goes song by song.
         val blocks = shown.any { blocklist.blocks(it) }
@@ -1296,7 +1365,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             },
         ),
     )
-    fun queue(song: Song) = send(JSONObject().put("cmd", "queue").put("uri", song.uri))
+    fun queue(song: Song) {
+        // Spotify's queue takes only Spotify's songs.
+        if (song.isLocal()) {
+            error = text(R.string.local_no_queue)
+            return
+        }
+        send(JSONObject().put("cmd", "queue").put("uri", song.uri))
+    }
     fun transfer() = send(JSONObject().put("cmd", "transfer"))
 }
 

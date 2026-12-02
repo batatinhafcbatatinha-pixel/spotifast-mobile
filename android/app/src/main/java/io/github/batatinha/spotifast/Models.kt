@@ -50,7 +50,7 @@ data class Collection(
     val group: String? = null,
 ) {
     /** [Profile] is the account's own page, opened like a collection. */
-    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show }
+    enum class Kind { Playlist, Album, Liked, Artist, Profile, Show, Local }
 
     /** Whether the account made this playlist, and may rename, recover and restyle it. */
     fun ownedBy(userId: String?): Boolean =

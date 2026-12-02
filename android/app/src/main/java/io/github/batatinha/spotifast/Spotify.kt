@@ -258,6 +258,7 @@ object Spotify {
         Collection.Kind.Artist -> artistTopSongs(collection.id)
         Collection.Kind.Profile -> emptyList()
         Collection.Kind.Show -> showEpisodes(collection)
+        Collection.Kind.Local -> emptyList()
     }
 
     suspend fun savedShows(): List<Collection> =

@@ -214,3 +214,48 @@ fun AddToPlaylistSheet(vm: AppViewModel) {
         }
     }
 }
+
+/**
+ * Changes how a song stored on the phone shows in Spotifast: its title,
+ * artist, album and cover. The file itself is left as it is.
+ */
+@Composable
+fun LocalSongDialog(vm: AppViewModel, song: io.github.batatinha.spotifast.Song, onDismiss: () -> Unit) {
+    var title by rememberSaveable { mutableStateOf(song.name) }
+    var artist by rememberSaveable { mutableStateOf(song.artists) }
+    var album by rememberSaveable { mutableStateOf(song.album) }
+    var picture by remember { mutableStateOf<android.net.Uri?>(null) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { picture = it ?: picture }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.edit_song_info)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.song_title)) }, singleLine = true)
+                OutlinedTextField(artist, { artist = it }, label = { Text(stringResource(R.string.artist)) }, singleLine = true)
+                OutlinedTextField(album, { album = it }, label = { Text(stringResource(R.string.song_album)) }, singleLine = true)
+                OutlinedButton(onClick = {
+                    pick.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                }) {
+                    Icon(Icons.Default.Image, null)
+                    Text("  " + stringResource(if (picture != null) R.string.cover_chosen else R.string.change_cover))
+                }
+                Text(
+                    stringResource(R.string.local_edit_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.editLocal(song, title, artist, album, picture); onDismiss() }) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}

@@ -52,11 +52,13 @@ fun SongMenuItems(vm: AppViewModel, song: Song, close: () -> Unit) {
             onClick = { close(); vm.openArtist(artist, song.artists.substringBefore(",").trim()) },
         )
     }
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.share)) },
-        leadingIcon = { Icon(Icons.Default.Share, null) },
-        onClick = { close(); share(context, song.uri, song.name) },
-    )
+    if (spotifyLink(song.uri) != null) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.share)) },
+            leadingIcon = { Icon(Icons.Default.Share, null) },
+            onClick = { close(); share(context, song.uri, song.name) },
+        )
+    }
     val songBlocked = song.uri in vm.blocklist.songs
     DropdownMenuItem(
         text = { Text(stringResource(if (songBlocked) R.string.unblock_song else R.string.block_song)) },

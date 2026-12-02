@@ -270,4 +270,14 @@
     <string name="order_saved">Ordre enregistré</string>
     <string name="exporting">Export de %1$d sur %2$d…</string>
     <string name="exported">Exporté</string>
+
+    <!-- Music on the phone -->
+    <string name="on_this_phone">Sur ce téléphone</string>
+    <string name="on_this_phone_subtitle">Musique enregistrée sur le téléphone</string>
+    <string name="edit_song_info">Modifier les infos</string>
+    <string name="song_title">Titre</string>
+    <string name="song_album">Album</string>
+    <string name="local_no_queue">La file d\'attente de Spotify n\'accepte que des titres Spotify.</string>
+    <string name="local_edit_note">Cela change l\'affichage du titre dans Spotifast ; le fichier reste tel quel.</string>
+    <string name="cover_chosen">Pochette choisie</string>
 </resources>

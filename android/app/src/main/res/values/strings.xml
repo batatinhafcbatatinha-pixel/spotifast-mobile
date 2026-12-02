@@ -299,4 +299,14 @@
     <string name="order_saved">Order saved</string>
     <string name="exporting">Exporting %1$d of %2$d…</string>
     <string name="exported">Exported</string>
+
+    <!-- Music on the phone -->
+    <string name="on_this_phone">On this phone</string>
+    <string name="on_this_phone_subtitle">Music stored on this phone</string>
+    <string name="edit_song_info">Edit info</string>
+    <string name="song_title">Title</string>
+    <string name="song_album">Album</string>
+    <string name="local_no_queue">Spotify\'s queue takes only Spotify songs.</string>
+    <string name="local_edit_note">This changes how the song shows in Spotifast; the file stays as it is.</string>
+    <string name="cover_chosen">Cover chosen</string>
 </resources>

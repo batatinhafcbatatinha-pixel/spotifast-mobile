@@ -110,6 +110,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.batatinha.spotifast.Collection
 import io.github.batatinha.spotifast.Song
+import io.github.batatinha.spotifast.isLocal
 import io.github.batatinha.spotifast.Tab
 import io.github.batatinha.spotifast.StatsKind
 import io.github.batatinha.spotifast.StatsPeriod
@@ -345,6 +346,18 @@ private fun LibraryScreen(vm: AppViewModel) {
         }
     }
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    val readAudio = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+    val askAudio = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.open(vm.local)
+    }
+    val libraryContext = LocalContext.current
+    val openLocal = {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(libraryContext, readAudio) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            vm.open(vm.local)
+        } else {
+            askAudio.launch(readAudio)
+        }
+    }
     Column {
         if (selected.isNotEmpty()) {
             SelectionBar(
@@ -410,6 +423,7 @@ private fun LibraryScreen(vm: AppViewModel) {
                 item { PlaybackSetupCard(vm) }
             }
             if (showLiked) item { CollectionRow(vm.liked) { vm.open(vm.liked) } }
+            if (showLiked) item { CollectionRow(vm.local) { openLocal() } }
             itemsIndexed(shown, key = { i, _ -> "c$i" }) { _, it ->
                 val on = it.uri in selected
                 CollectionRow(
@@ -554,6 +568,7 @@ private fun Collection.subtitleText(): String = when (kind) {
     Collection.Kind.Artist -> stringResource(R.string.artist)
     Collection.Kind.Profile -> ""
     Collection.Kind.Show -> subtitle
+    Collection.Kind.Local -> stringResource(R.string.on_this_phone_subtitle)
     else -> subtitle
 }
 
@@ -667,6 +682,8 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
     var confirming by remember { mutableStateOf(false) }
     var reordering by remember(collection.uri) { mutableStateOf(false) }
     var savingOrder by remember { mutableStateOf(false) }
+    var editingLocal by remember { mutableStateOf<Song?>(null) }
+    editingLocal?.let { song -> LocalSongDialog(vm, song) { editingLocal = null } }
     val context = LocalContext.current
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.exportCsv(collection, uri)
@@ -721,11 +738,13 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                 onClose = { selected = emptySet() },
                 onSelectAll = { selected = songs.orEmpty().map { it.key() }.toSet() },
             ) {
-                IconButton(onClick = { vm.adding = chosen.map { it.uri }; selected = emptySet() }) {
-                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist))
-                }
-                IconButton(onClick = { chosen.forEach(vm::queue); selected = emptySet() }) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
+                if (collection.kind != Collection.Kind.Local) {
+                    IconButton(onClick = { vm.adding = chosen.map { it.uri }; selected = emptySet() }) {
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist))
+                    }
+                    IconButton(onClick = { chosen.forEach(vm::queue); selected = emptySet() }) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
+                    }
                 }
                 if (editable) {
                     IconButton(onClick = { vm.removeSongs(collection, chosen); selected = emptySet() }) {
@@ -750,7 +769,7 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                     filtering = !filtering
                     if (!filtering) vm.songFilter = vm.songFilter.copy(text = "")
                 }) { Icon(Icons.Default.Search, stringResource(R.string.filter_songs)) }
-                if (collection.kind != Collection.Kind.Artist) {
+                if (collection.kind != Collection.Kind.Artist && collection.kind != Collection.Kind.Local) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -901,7 +920,7 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                         current = song.uri == playing,
                         onClick = { if (selected.isNotEmpty()) toggle() else vm.playShown(collection, songs, index) },
                         onQueue = { vm.queue(song) },
-                        onAddToPlaylist = { vm.adding = listOf(song.uri) },
+                        onAddToPlaylist = if (song.isLocal()) null else ({ vm.adding = listOf(song.uri) }),
                         onRemove = if (editable) ({ vm.removeSongs(collection, listOf(song)) }) else null,
                         removeLabel = removeLabel,
                         selected = on,
@@ -910,7 +929,16 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                         blocked = vm.blocklist.blocks(song),
                         onMoveUp = if (reordering && index > 0) ({ vm.moveSong(collection, index, index - 1) }) else null,
                         onMoveDown = if (reordering && index < songs.lastIndex) ({ vm.moveSong(collection, index, index + 1) }) else null,
-                        moreItems = { close -> SongMenuItems(vm, song, close) },
+                        moreItems = { close ->
+                            if (song.isLocal()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.edit_song_info)) },
+                                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                    onClick = { close(); editingLocal = song },
+                                )
+                            }
+                            SongMenuItems(vm, song, close)
+                        },
                     )
                 }
             }

@@ -270,4 +270,14 @@
     <string name="order_saved">Ordine salvato</string>
     <string name="exporting">Esportazione %1$d di %2$d…</string>
     <string name="exported">Esportato</string>
+
+    <!-- Music on the phone -->
+    <string name="on_this_phone">Su questo telefono</string>
+    <string name="on_this_phone_subtitle">Musica salvata sul telefono</string>
+    <string name="edit_song_info">Modifica info</string>
+    <string name="song_title">Titolo</string>
+    <string name="song_album">Album</string>
+    <string name="local_no_queue">La coda di Spotify accetta solo brani di Spotify.</string>
+    <string name="local_edit_note">Cambia solo come appare il brano in Spotifast; il file resta com\'è.</string>
+    <string name="cover_chosen">Copertina scelta</string>
 </resources>

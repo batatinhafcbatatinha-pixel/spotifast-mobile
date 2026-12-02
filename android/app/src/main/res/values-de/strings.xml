@@ -267,4 +267,14 @@
     <string name="order_saved">Reihenfolge gespeichert</string>
     <string name="exporting">Exportiere %1$d von %2$d…</string>
     <string name="exported">Exportiert</string>
+
+    <!-- Music on the phone -->
+    <string name="on_this_phone">Auf diesem Handy</string>
+    <string name="on_this_phone_subtitle">Auf dem Handy gespeicherte Musik</string>
+    <string name="edit_song_info">Infos bearbeiten</string>
+    <string name="song_title">Titel</string>
+    <string name="song_album">Album</string>
+    <string name="local_no_queue">Spotifys Warteschlange nimmt nur Spotify-Songs.</string>
+    <string name="local_edit_note">Das ändert nur, wie der Song in Spotifast erscheint; die Datei bleibt, wie sie ist.</string>
+    <string name="cover_chosen">Cover gewählt</string>
 </resources>

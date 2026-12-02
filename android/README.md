@@ -43,6 +43,28 @@ android/
 - Your profile: your picture and name, the public playlists you made
   (what others see on your Spotify profile) and the artists you follow.
   Spotify lets only its own apps change the name and picture
+- Home: recently played, Spotify's mixes in your library, your top
+  artists, your playlists and podcasts
+- Shuffle is Spotifast's own: every song once, those you have never heard
+  first and those heard longest ago next (from this phone's play log), so
+  a playlist does not open with the same songs each time; songs by one
+  artist or from one album are spread apart
+- Block songs and artists on this phone: greyed out, left out of what
+  plays, and skipped if something else starts them; unblock from your
+  profile. Replace an artist's photo on this phone
+- Podcasts: saved shows in the library, with their episodes
+- On this phone: the music stored on the phone, played with Android's
+  own player; change how a song's title, artist, album and cover show
+  (the file is left as it is). Spotify's API refuses local files in
+  playlists and in its queue, so these songs stay in their own list
+- Now Playing: like, lyrics from Spotify timed to the song, the queue,
+  Spotify Connect devices to play on, a sleep timer, radio, share
+- Playlists: reorder songs, save a sorted order as the playlist's own
+  (Spotify then dates every song today, so the app asks first), start a
+  radio, share, export as CSV; the whole library exports as JSON.
+  Albums can be saved. A "Never heard" filter uses the play log
+- Android Auto lists Liked Songs, your playlists and saved albums; a home
+  screen widget shows the song with previous, play and next
 - Search: songs, artists, albums, playlists
 - Playback on the phone through Spotify Connect: play, pause, skip, seek,
   shuffle, repeat, add to queue; the phone shows up as a Connect device
@@ -72,9 +94,10 @@ android/
   when the app is opened at least every 50 songs
 - Small and constant on storage: no audio or image cache on disk
 
-Not yet: offline downloads (librespot cannot), lyrics, podcasts browsing,
-reordering songs in a playlist, Android Auto browsing. Removing a song
-removes every copy of it from the playlist, as the Web API does.
+Not possible: offline downloads (librespot cannot), reordering Spotify's
+queue (the Web API can only add to it), changing the profile's name or
+picture. Removing a song removes every copy of that exact song from the
+playlist, as the Web API does; other versions of it stay.
 
 ## Getting started
 

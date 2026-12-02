@@ -270,4 +270,14 @@
     <string name="order_saved">Ordem salva</string>
     <string name="exporting">Exportando %1$d de %2$d…</string>
     <string name="exported">Exportado</string>
+
+    <!-- Music on the phone -->
+    <string name="on_this_phone">Neste celular</string>
+    <string name="on_this_phone_subtitle">Músicas guardadas no celular</string>
+    <string name="edit_song_info">Editar informações</string>
+    <string name="song_title">Título</string>
+    <string name="song_album">Álbum</string>
+    <string name="local_no_queue">A fila do Spotify só aceita músicas do Spotify.</string>
+    <string name="local_edit_note">Isso muda como a música aparece no Spotifast; o arquivo continua igual.</string>
+    <string name="cover_chosen">Capa escolhida</string>
 </resources>

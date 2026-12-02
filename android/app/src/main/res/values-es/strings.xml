@@ -270,4 +270,14 @@
     <string name="order_saved">Orden guardado</string>
     <string name="exporting">Exportando %1$d de %2$d…</string>
     <string name="exported">Exportado</string>
+
+    <!-- Music on the phone -->
+    <string name="on_this_phone">En este móvil</string>
+    <string name="on_this_phone_subtitle">Música guardada en el móvil</string>
+    <string name="edit_song_info">Editar información</string>
+    <string name="song_title">Título</string>
+    <string name="song_album">Álbum</string>
+    <string name="local_no_queue">La cola de Spotify solo acepta canciones de Spotify.</string>
+    <string name="local_edit_note">Esto cambia cómo se ve la canción en Spotifast; el archivo no cambia.</string>
+    <string name="cover_chosen">Portada elegida</string>
 </resources>

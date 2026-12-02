@@ -42,7 +42,7 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
     private val poll = object : Runnable {
         override fun run() {
             io.execute {
-                val json = runCatching { Native.playerState() }.getOrNull()
+                val json = runCatching { Playback.state() }.getOrNull()
                 // Every report, changed or not: listening time is counted
                 // between them, in the background too.
                 if (json != null) runCatching { PlayLog.observe(PlayerState.parse(json)) }
@@ -50,6 +50,7 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
                     handler.post {
                         lastJson = json
                         current = PlayerState.parse(json)
+                        PlayerWidget.render(context, current)
                         followPlayback()
                         invalidateState()
                     }
@@ -65,7 +66,7 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
     }
 
     private fun send(json: String) {
-        io.execute { runCatching { Native.command(json) } }
+        io.execute { runCatching { Playback.command(json) } }
     }
 
     private fun followPlayback() {
@@ -102,6 +103,11 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
                 COMMAND_GET_CURRENT_MEDIA_ITEM,
                 COMMAND_GET_TIMELINE,
                 COMMAND_GET_METADATA,
+                // Android Auto and other media browsers play an item by
+                // setting it; see handleSetMediaItems.
+                COMMAND_SET_MEDIA_ITEM,
+                COMMAND_CHANGE_MEDIA_ITEMS,
+                COMMAND_PREPARE,
             )
             .build()
         val builder = State.Builder()
@@ -144,6 +150,33 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
         send(if (playWhenReady) """{"cmd":"play"}""" else """{"cmd":"pause"}""")
         return Futures.immediateVoidFuture()
     }
+
+    /**
+     * Plays what a media browser chose: its ID is a Spotify URI, a song
+     * played on its own or a playlist, album or Liked Songs as a context.
+     */
+    override fun handleSetMediaItems(
+        mediaItems: MutableList<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<*> {
+        val uri = (mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: mediaItems.firstOrNull())?.mediaId
+        if (uri != null && uri.startsWith("spotify:")) {
+            send(
+                if (uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:")) {
+                    """{"cmd":"load","uris":["$uri"],"index":0}"""
+                } else {
+                    """{"cmd":"load","context":"$uri"}"""
+                },
+            )
+        }
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> =
+        handleSetMediaItems(mediaItems, 0, 0)
+
+    override fun handlePrepare(): ListenableFuture<*> = Futures.immediateVoidFuture()
 
     override fun handleStop(): ListenableFuture<*> {
         send("""{"cmd":"pause"}""")
