@@ -145,4 +145,56 @@
     <string name="accent_pink">Rose</string>
     <string name="accent_orange">Orange</string>
     <string name="accent_red">Rouge</string>
+
+    <!-- Editing playlists and the library -->
+    <string name="undo">Annuler</string>
+    <string name="new_playlist">Nouvelle playlist</string>
+    <string name="create">Créer</string>
+    <string name="save">Enregistrer</string>
+    <string name="playlist_name">Nom</string>
+    <string name="playlist_description">Description (facultative)</string>
+    <string name="playlist_public">Publique</string>
+    <string name="playlist_public_help">D\'autres peuvent la trouver et la voir sur votre profil.</string>
+    <string name="change_cover">Changer la pochette</string>
+    <string name="edit_playlist">Modifier la playlist</string>
+    <string name="delete_playlist">Supprimer la playlist</string>
+    <string name="remove_from_library">Retirer de la bibliothèque</string>
+    <string name="remove_from_library_text">Les playlists que vous avez créées peuvent revenir avec Annuler juste après.</string>
+    <string name="remove">Retirer</string>
+    <string name="add_to_playlist">Ajouter à une playlist</string>
+    <string name="add_to_other_playlist">Ajouter à une autre playlist</string>
+    <string name="find_playlist">Chercher une playlist</string>
+    <string name="remove_from_playlist">Retirer de cette playlist</string>
+    <string name="remove_from_liked">Retirer des Titres likés</string>
+    <string name="select_all">Tout sélectionner</string>
+    <string name="already_there">Ces titres y sont déjà.</string>
+    <string name="cover_unreadable">Impossible de lire cette image.</string>
+    <string name="show_spotify">De Spotify</string>
+    <string name="public_playlist">Publique</string>
+    <string name="private_playlist">Privée</string>
+    <string name="collaborative_playlist">Collaborative</string>
+    <plurals name="removed_from_library">
+        <item quantity="one">%d élément retiré de la bibliothèque</item>
+        <item quantity="other">%d éléments retirés de la bibliothèque</item>
+    </plurals>
+    <plurals name="added_to_playlists">
+        <item quantity="one">Ajouté à %d playlist</item>
+        <item quantity="other">Ajouté à %d playlists</item>
+    </plurals>
+    <plurals name="removed_songs">
+        <item quantity="one">%d titre retiré</item>
+        <item quantity="other">%d titres retirés</item>
+    </plurals>
+    <plurals name="remove_from_library_title">
+        <item quantity="one">Retirer %d élément de la bibliothèque ?</item>
+        <item quantity="other">Retirer %d éléments de la bibliothèque ?</item>
+    </plurals>
+    <plurals name="add_songs_to">
+        <item quantity="one">Ajouter %d titre à</item>
+        <item quantity="other">Ajouter %d titres à</item>
+    </plurals>
+    <plurals name="selected_count">
+        <item quantity="one">%d sélectionné</item>
+        <item quantity="other">%d sélectionnés</item>
+    </plurals>
 </resources>

@@ -22,6 +22,16 @@ import org.json.JSONObject
 
 enum class Tab { Library, Search, Stats }
 
+/**
+ * A message shown for a moment at the bottom of the screen; with [undo],
+ * an Undo button that reverses what was just done.
+ */
+data class Notice(
+    val text: String,
+    val id: Long = System.nanoTime(),
+    val undo: (suspend () -> Unit)? = null,
+)
+
 /** Player reads after a command, 100 ms apart. */
 private const val FAST_POLLS = 20
 
@@ -33,6 +43,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf<String?>(null)
         private set
     var error by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<Notice?>(null)
 
     var tab by mutableStateOf(Tab.Library)
     val stack = mutableStateListOf<Collection>()
@@ -186,6 +197,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the interface is on screen; the media session keeps its own watch. */
     var visible = true
     private var userId by mutableStateOf<String?>(null)
+    private var userName by mutableStateOf<String?>(null)
+
+    /** The signed-in account's ID, once the library has loaded. */
+    val me: String? get() = userId
 
     private val _openUrl = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val openUrl = _openUrl.asSharedFlow()
@@ -304,8 +319,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadLibrary() = viewModelScope.launch {
         libraryLoading = true
         try {
-            userId = Spotify.me().optString("id")
-            playlists = Spotify.myPlaylists()
+            val profile = Spotify.me()
+            userId = profile.optString("id")
+            userName = profile.optStringOrNull("display_name")
+            // The rootlist holds playlists shared by invitation, which the
+            // Web API's list leaves out; it needs the playback session.
+            val web = Spotify.myPlaylists()
+            playlists = web
+            if (status.playbackSignedIn) {
+                runCatching { io { Native.connect(deviceName) } }
+                mergeLibrary(Spotify.rootlist(), web).let { if (it.isNotEmpty()) playlists = it }
+            }
             albums = Spotify.savedAlbums()
             loadPlayed()
         } catch (e: Exception) {
@@ -336,6 +360,244 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 failed(e)
             } finally {
                 songsLoading.remove(collection.uri)
+            }
+        }
+    }
+
+    // ----- Editing playlists and the library -----
+
+    private fun plural(@androidx.annotation.PluralsRes id: Int, count: Int, vararg args: Any): String =
+        getApplication<Application>().resources.getQuantityString(id, count, *(args.ifEmpty { arrayOf(count) }))
+
+    /** Puts [changed] wherever the collection with its URI is shown. */
+    private fun replace(changed: Collection) {
+        playlists = playlists.map { if (it.uri == changed.uri) changed else it }
+        stack.indices.filter { stack[it].uri == changed.uri }.forEach { stack[it] = changed }
+    }
+
+    /** Songs on their way to a playlist, while the sheet to choose one is open. */
+    var adding by mutableStateOf<List<String>?>(null)
+
+    /** The playlists songs can be added to: the account's own and those shared with it. */
+    val editablePlaylists: List<Collection>
+        get() = playlists.filter { it.editableBy(userId) }
+
+    /**
+     * Creates a playlist, shown at the top of the library at once, then
+     * adds [uris] to it and calls [then] with it.
+     */
+    fun createPlaylist(
+        name: String,
+        description: String,
+        public: Boolean,
+        uris: List<String> = emptyList(),
+        then: (Collection) -> Unit = {},
+    ) = viewModelScope.launch {
+        try {
+            val created = Spotify.createPlaylist(name.trim(), description.trim(), public).copy(
+                ownerId = userId,
+                subtitle = userName ?: userId ?: "",
+                public = public,
+                canEdit = true,
+            )
+            playlists = listOf(created) + playlists.map { it.copy(order = it.order + 1) }
+            songs[created.uri] = emptyList()
+            if (uris.isNotEmpty()) addTo(listOf(created), uris)
+            then(created)
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    /** Renames a playlist, changes its description or makes it public or private. */
+    fun editPlaylist(playlist: Collection, name: String, description: String, public: Boolean) {
+        val changed = playlist.copy(name = name.trim().ifEmpty { playlist.name }, description = description.trim(), public = public)
+        if (changed == playlist) return
+        replace(changed)
+        viewModelScope.launch {
+            try {
+                Spotify.updatePlaylist(
+                    playlist.id,
+                    name = changed.name.takeIf { it != playlist.name },
+                    description = changed.description.takeIf { it != playlist.description },
+                    public = public.takeIf { it != playlist.public },
+                )
+            } catch (e: Exception) {
+                replace(playlist)
+                failed(e)
+            }
+        }
+    }
+
+    /**
+     * Gives a playlist the picture at [picture]: cropped square, made a
+     * JPEG small enough for Spotify, and shown at once from the phone.
+     */
+    fun setCover(playlist: Collection, picture: android.net.Uri) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        val jpeg = withContext(Dispatchers.Default) { runCatching { coverJpeg(app, picture) }.getOrNull() }
+        if (jpeg == null) {
+            error = text(R.string.cover_unreadable)
+            return@launch
+        }
+        val file = java.io.File(app.cacheDir, "covers/${playlist.id}-${System.currentTimeMillis()}.jpg")
+        io {
+            file.parentFile?.listFiles { f -> f.name.startsWith("${playlist.id}-") }?.forEach { it.delete() }
+            file.parentFile?.mkdirs()
+            file.writeBytes(jpeg)
+        }
+        val before = playlist
+        replace(playlist.copy(imageUrl = android.net.Uri.fromFile(file).toString()))
+        try {
+            Spotify.uploadCover(playlist.id, android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
+        } catch (e: Exception) {
+            replace(before)
+            failed(e)
+        }
+    }
+
+    /**
+     * Removes playlists and albums from the library: deleting a playlist
+     * the account made is unfollowing it, which Undo reverses.
+     */
+    fun removeFromLibrary(items: List<Collection>) {
+        if (items.isEmpty()) return
+        val uris = items.map { it.uri }.toSet()
+        val oldPlaylists = playlists
+        val oldAlbums = albums
+        playlists = playlists.filterNot { it.uri in uris }
+        albums = albums.filterNot { it.uri in uris }
+        while (stack.isNotEmpty() && stack.last().uri in uris) stack.removeAt(stack.lastIndex)
+        viewModelScope.launch {
+            try {
+                Spotify.saveToLibrary(uris.toList(), save = false)
+                notice = Notice(plural(R.plurals.removed_from_library, items.size)) {
+                    Spotify.saveToLibrary(uris.toList(), save = true)
+                    playlists = oldPlaylists
+                    albums = oldAlbums
+                }
+            } catch (e: Exception) {
+                playlists = oldPlaylists
+                albums = oldAlbums
+                failed(e)
+            }
+        }
+    }
+
+    /**
+     * Adds [uris] to each of [targets], leaving out songs a target already
+     * holds, as Spotify's own apps do. Reports where they went, with Undo.
+     */
+    fun addToPlaylists(targets: List<Collection>, uris: List<String>) = viewModelScope.launch {
+        try {
+            val added = addTo(targets, uris)
+            val count = added.values.sumOf { it.size }
+            notice = if (count == 0) {
+                Notice(text(R.string.already_there))
+            } else {
+                Notice(plural(R.plurals.added_to_playlists, added.size)) {
+                    added.forEach { (target, songs) -> removeRemotely(target, songs) }
+                    added.keys.forEach { forget(it) }
+                }
+            }
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
+    /** What [addToPlaylists] added to each target, by target. */
+    private suspend fun addTo(targets: List<Collection>, uris: List<String>): Map<Collection, List<String>> {
+        val wanted = uris.distinct()
+        val added = mutableMapOf<Collection, List<String>>()
+        for (target in targets) {
+            val present = (songs[target.uri] ?: if (target.total > 0 || target.kind == Collection.Kind.Liked) {
+                Spotify.songs(target)
+            } else {
+                emptyList()
+            }).map { it.uri }.toSet()
+            val fresh = wanted.filterNot { it in present }
+            if (fresh.isEmpty()) continue
+            when (target.kind) {
+                Collection.Kind.Liked -> Spotify.saveToLibrary(fresh, save = true)
+                else -> Spotify.addSongs(target.id, fresh)
+            }
+            added[target] = fresh
+            forget(target)
+            replace(target.copy(total = target.total + fresh.size))
+        }
+        return added
+    }
+
+    /** Drops a collection's songs, so they are read afresh when it is opened. */
+    private fun forget(collection: Collection) {
+        if (stack.none { it.uri == collection.uri }) songs.remove(collection.uri) else reload(collection)
+    }
+
+    private fun reload(collection: Collection) = viewModelScope.launch {
+        runCatching { songs[collection.uri] = Spotify.songs(collection) }
+    }
+
+    private suspend fun removeRemotely(target: Collection, uris: List<String>) = when (target.kind) {
+        Collection.Kind.Liked -> Spotify.saveToLibrary(uris, save = false)
+        else -> Spotify.removeSongs(target.id, uris)
+    }
+
+    /**
+     * Removes [chosen] from [collection], gone from the list at once. Undo
+     * puts each back where it was.
+     */
+    fun removeSongs(collection: Collection, chosen: List<Song>) {
+        if (chosen.isEmpty()) return
+        val uris = chosen.map { it.uri }.toSet()
+        val before = songs[collection.uri].orEmpty()
+        // Spotify removes a song by URI, every copy of it at once.
+        val gone = before.filter { it.uri in uris }
+        songs[collection.uri] = before.filterNot { it.uri in uris }
+        replace(collection.copy(total = (collection.total - gone.size).coerceAtLeast(0)))
+        viewModelScope.launch {
+            try {
+                removeRemotely(collection, uris.toList())
+                notice = Notice(plural(R.plurals.removed_songs, gone.size)) {
+                    restore(collection, gone)
+                    songs[collection.uri] = before
+                    replace(collection)
+                }
+            } catch (e: Exception) {
+                songs[collection.uri] = before
+                replace(collection)
+                failed(e)
+            }
+        }
+    }
+
+    /** Puts [gone] back at the positions they had, first to last. */
+    private suspend fun restore(collection: Collection, gone: List<Song>) {
+        if (collection.kind == Collection.Kind.Liked) {
+            Spotify.saveToLibrary(gone.sortedByDescending { it.order }.map { it.uri }, save = true)
+            return
+        }
+        val sorted = gone.sortedBy { it.order }
+        var run = mutableListOf<Song>()
+        suspend fun flush() {
+            if (run.isNotEmpty()) Spotify.addSongs(collection.id, run.map { it.uri }, position = run.first().order)
+            run = mutableListOf()
+        }
+        for (song in sorted) {
+            if (run.isNotEmpty() && song.order != run.last().order + 1) flush()
+            run += song
+        }
+        flush()
+    }
+
+    /** Runs the Undo of [notice], once. */
+    fun undo(notice: Notice) {
+        val undo = notice.undo ?: return
+        if (this.notice?.id == notice.id) this.notice = null
+        viewModelScope.launch {
+            try {
+                undo()
+            } catch (e: Exception) {
+                failed(e)
             }
         }
     }

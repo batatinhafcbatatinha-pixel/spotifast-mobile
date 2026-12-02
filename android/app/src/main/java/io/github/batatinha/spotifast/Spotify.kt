@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -32,7 +33,67 @@ object Spotify {
         return items
     }
 
+    private suspend fun send(method: String, path: String, body: String? = null): JSONObject =
+        withContext(Dispatchers.IO) { JSONObject(Native.api(method, path, body)) }
+
     suspend fun me(): JSONObject = get("/me")
+
+    /** The whole library over the playback session, or null when it cannot be read. */
+    suspend fun rootlist(): List<Collection>? = withContext(Dispatchers.IO) {
+        runCatching {
+            JSONObject(Native.library()).optJSONArray("items").objects().map(::parsePlaylist)
+        }.getOrNull()
+    }
+
+    // ----- Playlist editing -----
+
+    suspend fun createPlaylist(name: String, description: String, public: Boolean): Collection {
+        val body = JSONObject().put("name", name).put("description", description).put("public", public)
+        return parsePlaylist(send("POST", "/me/playlists", body.toString()))
+    }
+
+    suspend fun updatePlaylist(id: String, name: String?, description: String?, public: Boolean?) {
+        val body = JSONObject()
+        name?.let { body.put("name", it) }
+        description?.let { body.put("description", it) }
+        public?.let { body.put("public", it) }
+        send("PUT", "/playlists/$id", body.toString())
+    }
+
+    /** [jpegBase64] is a JPEG of at most 256 KB, base64-encoded, as Spotify asks. */
+    suspend fun uploadCover(id: String, jpegBase64: String) {
+        send("PUT", "/playlists/$id/images", jpegBase64)
+    }
+
+    /** Saves to or removes from the library: songs, albums, playlists, artists. */
+    suspend fun saveToLibrary(uris: List<String>, save: Boolean) {
+        for (chunk in uris.chunked(LIBRARY_BATCH)) {
+            val list = URLEncoder.encode(chunk.joinToString(","), "UTF-8")
+            send(if (save) "PUT" else "DELETE", "/me/library?uris=$list")
+        }
+    }
+
+    /** Adds [uris] to the playlist, at [position] or at the end. */
+    suspend fun addSongs(id: String, uris: List<String>, position: Int? = null) {
+        uris.chunked(ITEMS_BATCH).forEachIndexed { i, chunk ->
+            val body = JSONObject().put("uris", JSONArray(chunk))
+            position?.let { body.put("position", it + i * ITEMS_BATCH) }
+            send("POST", "/playlists/$id/items", body.toString())
+        }
+    }
+
+    /** Removes every copy of each of [uris] from the playlist. */
+    suspend fun removeSongs(id: String, uris: List<String>) {
+        for (chunk in uris.distinct().chunked(ITEMS_BATCH)) {
+            val items = JSONArray()
+            chunk.forEach { items.put(JSONObject().put("uri", it)) }
+            send("DELETE", "/playlists/$id/items", JSONObject().put("items", items).toString())
+        }
+    }
+
+    /** Spotify takes 100 songs per playlist write and 40 per library write. */
+    private const val ITEMS_BATCH = 100
+    private const val LIBRARY_BATCH = 40
 
     suspend fun myPlaylists(): List<Collection> =
         // Spotify can list one playlist twice across pages; show it once.

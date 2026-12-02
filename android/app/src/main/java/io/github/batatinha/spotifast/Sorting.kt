@@ -24,6 +24,7 @@ enum class LibraryShow(@StringRes val label: Int) {
     Playlists(R.string.playlists),
     Albums(R.string.albums),
     Mine(R.string.show_mine),
+    BySpotify(R.string.show_spotify),
 }
 
 enum class SongSort(@StringRes val label: Int) {
@@ -73,7 +74,8 @@ fun arrangeLibrary(
             LibraryShow.All -> true
             LibraryShow.Playlists -> it.kind == Collection.Kind.Playlist
             LibraryShow.Albums -> it.kind == Collection.Kind.Album
-            LibraryShow.Mine -> it.kind == Collection.Kind.Playlist && it.ownerId != null && it.ownerId == myId
+            LibraryShow.Mine -> it.ownedBy(myId)
+            LibraryShow.BySpotify -> it.kind == Collection.Kind.Playlist && it.ownerId == "spotify"
         } && it.matches(text)
     }
     return when (sort) {

@@ -256,6 +256,16 @@ impl Core {
         answer
     }
 
+    /// The whole playlist library over the playback session; see
+    /// [`Engine::library`].
+    pub fn library(&self) -> Result<String> {
+        self.rt.block_on(async {
+            let engine = self.engine.lock().await.clone();
+            let engine = engine.ok_or_else(|| anyhow!("Playback is not connected."))?;
+            engine.library().await
+        })
+    }
+
     fn session_top_tracks(&self, id: &str) -> Result<String> {
         self.rt.block_on(async {
             let engine = self.engine.lock().await.clone();
@@ -282,8 +292,14 @@ impl Core {
                     .request(method.clone(), &url)
                     .bearer_auth(&token);
                 if let Some(body) = &body {
+                    // A playlist cover goes as base64 JPEG; everything else is JSON.
+                    let content_type = if url.ends_with("/images") {
+                        "image/jpeg"
+                    } else {
+                        "application/json"
+                    };
                     request = request
-                        .header(reqwest::header::CONTENT_TYPE, "application/json")
+                        .header(reqwest::header::CONTENT_TYPE, content_type)
                         .body(body.clone());
                 } else if method != reqwest::Method::GET {
                     request = request.header(reqwest::header::CONTENT_LENGTH, "0");

@@ -118,6 +118,15 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 
 const val REDIRECT_URI = "http://127.0.0.1:8989/login"
 
@@ -129,6 +138,17 @@ fun SpotifastRoot(vm: AppViewModel) {
             snackbar.showSnackbar(it)
             vm.error = null
         }
+    }
+    val undoLabel = stringResource(R.string.undo)
+    LaunchedEffect(vm.notice) {
+        val notice = vm.notice ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            notice.text,
+            actionLabel = if (notice.undo != null) undoLabel else null,
+            duration = if (notice.undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) vm.undo(notice)
+        if (vm.notice?.id == notice.id) vm.notice = null
     }
     BackHandler(enabled = vm.showNowPlaying || vm.stack.isNotEmpty()) { vm.back() }
 
@@ -262,6 +282,7 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
             }
         },
     ) { padding ->
+        AddToPlaylistSheet(vm)
         Box(Modifier.padding(padding)) {
             val open = vm.stack.lastOrNull()
             when {
@@ -280,11 +301,43 @@ private fun LibraryScreen(vm: AppViewModel) {
     var menu by remember { mutableStateOf(false) }
     var themes by remember { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(vm.libraryText.isNotEmpty()) }
+    var creating by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var confirming by remember { mutableStateOf(false) }
     if (themes) ThemeDialog(vm) { themes = false }
+    if (creating) {
+        PlaylistFormDialog(
+            title = stringResource(R.string.new_playlist),
+            confirm = stringResource(R.string.create),
+            onDismiss = { creating = false },
+        ) { name, description, public ->
+            creating = false
+            vm.createPlaylist(name, description, public) { vm.open(it) }
+        }
+    }
+    val chosen = (vm.playlists + vm.albums).filter { it.uri in selected }
+    if (confirming) {
+        ConfirmRemoveDialog(chosen.size, onDismiss = { confirming = false }) {
+            vm.removeFromLibrary(chosen)
+            selected = emptySet()
+        }
+    }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     Column {
-        TopAppBar(
+        if (selected.isNotEmpty()) {
+            SelectionBar(
+                count = selected.size,
+                onClose = { selected = emptySet() },
+                onSelectAll = { selected = vm.library.map { it.uri }.toSet() },
+            ) {
+                IconButton(onClick = { confirming = true }) {
+                    Icon(Icons.Default.Delete, stringResource(R.string.remove_from_library))
+                }
+            }
+        } else TopAppBar(
             title = { Text(stringResource(R.string.your_library), fontWeight = FontWeight.Bold) },
             actions = {
+                IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, stringResource(R.string.new_playlist)) }
                 IconButton(onClick = {
                     filtering = !filtering
                     if (!filtering) vm.libraryText = ""
@@ -321,14 +374,27 @@ private fun LibraryScreen(vm: AppViewModel) {
         if (vm.libraryLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         val shown = vm.library
         val likedName = stringResource(R.string.liked_songs)
-        val showLiked = vm.libraryShow != LibraryShow.Albums && vm.libraryShow != LibraryShow.Mine &&
+        val showLiked = (vm.libraryShow == LibraryShow.All || vm.libraryShow == LibraryShow.Playlists) &&
             (vm.libraryText.isBlank() || likedName.lowercase().contains(vm.libraryText.trim().lowercase()))
         LazyColumn(Modifier.fillMaxSize()) {
             if (!vm.status.playbackSignedIn) {
                 item { PlaybackSetupCard(vm) }
             }
             if (showLiked) item { CollectionRow(vm.liked) { vm.open(vm.liked) } }
-            itemsIndexed(shown, key = { i, _ -> "c$i" }) { _, it -> CollectionRow(it) { vm.open(it) } }
+            itemsIndexed(shown, key = { i, _ -> "c$i" }) { _, it ->
+                val on = it.uri in selected
+                CollectionRow(
+                    it,
+                    selected = on,
+                    onLongClick = { selected = if (on) selected - it.uri else selected + it.uri },
+                ) {
+                    if (selected.isNotEmpty()) {
+                        selected = if (on) selected - it.uri else selected + it.uri
+                    } else {
+                        vm.open(it)
+                    }
+                }
+            }
             if (shown.isEmpty() && !vm.libraryLoading) {
                 item { EmptyNote(stringResource(R.string.nothing_matches)) }
             }
@@ -364,7 +430,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Cover(url: String?, size: Dp, round: Boolean = false, liked: Boolean = false) {
+internal fun Cover(url: String?, size: Dp, round: Boolean = false, liked: Boolean = false) {
     val shape = if (round) CircleShape else RoundedCornerShape(6.dp)
     Box(
         Modifier
@@ -391,10 +457,20 @@ private fun Cover(url: String?, size: Dp, round: Boolean = false, liked: Boolean
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CollectionRow(collection: Collection, onClick: () -> Unit) {
+private fun CollectionRow(
+    collection: Collection,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(
@@ -414,7 +490,27 @@ private fun CollectionRow(collection: Collection, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (selected) Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
     }
+}
+
+/** The bar shown instead of the title while rows are selected. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    TopAppBar(
+        title = { Text(pluralStringResource(R.plurals.selected_count, count, count)) },
+        navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.close)) } },
+        actions = {
+            IconButton(onClick = onSelectAll) { Icon(Icons.Default.SelectAll, stringResource(R.string.select_all)) }
+            actions()
+        },
+    )
 }
 
 /** The collection's name; Liked Songs is named in the phone's language. */
@@ -430,13 +526,26 @@ private fun Collection.subtitleText(): String = when (kind) {
     else -> subtitle
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRow(song: Song, current: Boolean, onClick: () -> Unit, onQueue: () -> Unit) {
+private fun SongRow(
+    song: Song,
+    current: Boolean,
+    onClick: () -> Unit,
+    onQueue: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+    removeLabel: Int = R.string.remove_from_playlist,
+    selected: Boolean = false,
+    selecting: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = song.playable, onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Color.Transparent)
+            .combinedClickable(enabled = song.playable || selecting, onClick = onClick, onLongClick = onLongClick)
             .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -461,7 +570,14 @@ private fun SongRow(song: Song, current: Boolean, onClick: () -> Unit, onQueue: 
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box {
+        if (selecting) {
+            Icon(
+                if (selected) Icons.Default.CheckCircle else Icons.Default.Add,
+                null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else Muted,
+                modifier = Modifier.padding(12.dp),
+            )
+        } else Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = Muted) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
@@ -469,10 +585,27 @@ private fun SongRow(song: Song, current: Boolean, onClick: () -> Unit, onQueue: 
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
                     onClick = { menu = false; onQueue() },
                 )
+                if (onAddToPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_to_playlist)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
+                        onClick = { menu = false; onAddToPlaylist() },
+                    )
+                }
+                if (onRemove != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(removeLabel)) },
+                        leadingIcon = { Icon(Icons.Default.Delete, null) },
+                        onClick = { menu = false; onRemove() },
+                    )
+                }
             }
         }
     }
 }
+
+/** A song's place in its list, which tells repeated copies apart. */
+private fun Song.key() = "$order:$uri"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -485,8 +618,60 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
     // Only a change of song redraws the list, not every player update.
     val playing by remember { derivedStateOf { vm.player.track?.uri } }
     var filtering by rememberSaveable(collection.uri) { mutableStateOf(false) }
+    var selected by remember(collection.uri) { mutableStateOf(setOf<String>()) }
+    var menu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    val owned = collection.ownedBy(vm.me)
+    val editable = collection.editableBy(vm.me)
+    val removeLabel = if (collection.kind == Collection.Kind.Liked) R.string.remove_from_liked else R.string.remove_from_playlist
+    val inLibrary = collection.kind == Collection.Kind.Playlist && vm.playlists.any { it.uri == collection.uri } ||
+        collection.kind == Collection.Kind.Album && vm.albums.any { it.uri == collection.uri }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.setCover(collection, uri)
+    }
+    if (editing) {
+        PlaylistFormDialog(
+            title = stringResource(R.string.edit_playlist),
+            confirm = stringResource(R.string.save),
+            name = collection.name,
+            description = collection.description,
+            public = collection.public == true,
+            onCover = {
+                editing = false
+                pickCover.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onDismiss = { editing = false },
+        ) { name, description, public ->
+            editing = false
+            vm.editPlaylist(collection, name, description, public)
+        }
+    }
+    if (confirming) {
+        ConfirmRemoveDialog(1, onDismiss = { confirming = false }) { vm.removeFromLibrary(listOf(collection)) }
+    }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    val chosen = all.orEmpty().filter { it.key() in selected }
     Column {
-        TopAppBar(
+        if (selected.isNotEmpty()) {
+            SelectionBar(
+                count = selected.size,
+                onClose = { selected = emptySet() },
+                onSelectAll = { selected = songs.orEmpty().map { it.key() }.toSet() },
+            ) {
+                IconButton(onClick = { vm.adding = chosen.map { it.uri }; selected = emptySet() }) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist))
+                }
+                IconButton(onClick = { chosen.forEach(vm::queue); selected = emptySet() }) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
+                }
+                if (editable) {
+                    IconButton(onClick = { vm.removeSongs(collection, chosen); selected = emptySet() }) {
+                        Icon(Icons.Default.Delete, stringResource(removeLabel))
+                    }
+                }
+            }
+        } else TopAppBar(
             title = { Text(collection.title(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
@@ -496,6 +681,33 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                     filtering = !filtering
                     if (!filtering) vm.songFilter = vm.songFilter.copy(text = "")
                 }) { Icon(Icons.Default.Search, stringResource(R.string.filter_songs)) }
+                if (collection.kind != Collection.Kind.Artist) {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.add_to_other_playlist)) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) },
+                                enabled = !all.isNullOrEmpty() && collection.uri !in vm.songsLoading,
+                                onClick = { menu = false; vm.adding = all.orEmpty().map { it.uri } },
+                            )
+                            if (owned) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.edit_playlist)) },
+                                    leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                    onClick = { menu = false; editing = true },
+                                )
+                            }
+                            if (inLibrary) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (owned) R.string.delete_playlist else R.string.remove_from_library)) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                    onClick = { menu = false; confirming = true },
+                                )
+                            }
+                        }
+                    }
+                }
             },
         )
         if (filtering) {
@@ -509,15 +721,36 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                     Modifier.fillMaxWidth().padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Cover(
-                        collection.imageUrl,
-                        180.dp,
-                        round = collection.kind == Collection.Kind.Artist,
-                        liked = collection.kind == Collection.Kind.Liked,
-                    )
+                    Box(Modifier.clickable(enabled = owned) { editing = true }) {
+                        Cover(
+                            collection.imageUrl,
+                            180.dp,
+                            round = collection.kind == Collection.Kind.Artist,
+                            liked = collection.kind == Collection.Kind.Liked,
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(collection.title(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(collection.subtitleText(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (collection.description.isNotBlank()) {
+                        Text(
+                            collection.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val visibility = when {
+                        collection.kind != Collection.Kind.Playlist -> null
+                        collection.collaborative -> stringResource(R.string.collaborative_playlist)
+                        collection.public == true -> stringResource(R.string.public_playlist)
+                        collection.public == false -> stringResource(R.string.private_playlist)
+                        else -> null
+                    }
+                    Text(
+                        listOfNotNull(collection.subtitleText().ifEmpty { null }, visibility).joinToString(" · "),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = { vm.playShown(collection, songs.orEmpty(), null) }, enabled = !songs.isNullOrEmpty()) {
@@ -545,11 +778,20 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                 }
             } else {
                 itemsIndexed(songs, key = { i, _ -> "t$i" }) { index, song ->
+                    val key = song.key()
+                    val on = key in selected
+                    val toggle = { selected = if (on) selected - key else selected + key }
                     SongRow(
                         song,
                         current = song.uri == playing,
-                        onClick = { vm.playShown(collection, songs, index) },
+                        onClick = { if (selected.isNotEmpty()) toggle() else vm.playShown(collection, songs, index) },
                         onQueue = { vm.queue(song) },
+                        onAddToPlaylist = { vm.adding = listOf(song.uri) },
+                        onRemove = if (editable) ({ vm.removeSongs(collection, listOf(song)) }) else null,
+                        removeLabel = removeLabel,
+                        selected = on,
+                        selecting = selected.isNotEmpty(),
+                        onLongClick = toggle,
                     )
                 }
             }
@@ -581,7 +823,13 @@ private fun SearchScreen(vm: AppViewModel) {
             if (r.songs.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.songs)) }
                 itemsIndexed(r.songs, key = { i, _ -> "s$i" }) { _, song ->
-                    SongRow(song, song.uri == playing, onClick = { vm.play(null, song) }, onQueue = { vm.queue(song) })
+                    SongRow(
+                        song,
+                        song.uri == playing,
+                        onClick = { vm.play(null, song) },
+                        onQueue = { vm.queue(song) },
+                        onAddToPlaylist = { vm.adding = listOf(song.uri) },
+                    )
                 }
             }
             if (r.artists.isNotEmpty()) {

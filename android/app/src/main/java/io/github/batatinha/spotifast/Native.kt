@@ -33,6 +33,12 @@ object Native {
     /** One Web API request; [path] is under /v1 or a full `next` URL. */
     @JvmStatic external fun api(method: String, path: String, body: String?): String
 
+    /**
+     * Every playlist in the library, from the playback session's rootlist,
+     * as `{"items":[…]}` in the Web API's shape. Throws without playback.
+     */
+    @JvmStatic external fun library(): String
+
     /** Makes this phone a Spotify Connect device. */
     @JvmStatic external fun connect(deviceName: String)
 

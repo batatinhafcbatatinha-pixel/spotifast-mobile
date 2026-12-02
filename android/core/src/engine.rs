@@ -305,6 +305,85 @@ impl Engine {
         Ok(serde_json::json!({ "tracks": tracks }).to_string())
     }
 
+    /// The account's whole playlist library from the rootlist, in Spotify's
+    /// order, shaped as the Web API's `/me/playlists` items. Unlike that
+    /// list it holds every playlist shared by invitation, each with
+    /// `can_edit` as Spotify's permission service says, and Spotify's own.
+    pub async fn library(&self) -> Result<String> {
+        use librespot_metadata::playlist::attribute::PlaylistAttributes;
+        use librespot_protocol::playlist4_external::SelectedListContent;
+        use protobuf::Message as _;
+        const PAGE: usize = 500;
+        let mut playlists = Vec::new();
+        let mut from = 0usize;
+        loop {
+            let bytes = self
+                .session
+                .spclient()
+                .get_rootlist(from, Some(PAGE))
+                .await
+                .map_err(|error| anyhow!("rootlist: {error}"))?;
+            let answer = SelectedListContent::parse_from_bytes(&bytes)?;
+            let Some(contents) = answer.contents.into_option() else {
+                break;
+            };
+            if contents.items.len() != contents.meta_items.len() {
+                return Err(anyhow!("rootlist answered rows without their details"));
+            }
+            let count = contents.items.len();
+            for (item, meta) in contents.items.iter().zip(&contents.meta_items) {
+                let Some(id) = item.uri().strip_prefix("spotify:playlist:") else {
+                    continue; // a folder's start or end
+                };
+                if !matches!(meta.status_code(), 0 | 200) {
+                    continue;
+                }
+                let Ok(attributes) = PlaylistAttributes::try_from(&*meta.attributes) else {
+                    continue;
+                };
+                let mut images: Vec<_> = attributes
+                    .picture_sizes
+                    .iter()
+                    .filter_map(|picture| {
+                        let url = image_url(&picture.url)?;
+                        let width = match picture.target_name.as_str() {
+                            "small" => 60,
+                            "large" => 640,
+                            _ => 300,
+                        };
+                        Some(serde_json::json!({ "url": url, "width": width }))
+                    })
+                    .collect();
+                if images.is_empty() && !attributes.picture.is_empty() {
+                    let file = librespot_core::FileId::from_raw(&attributes.picture);
+                    images.push(serde_json::json!({ "url": format!("https://i.scdn.co/image/{file}") }));
+                }
+                let public = item
+                    .attributes
+                    .as_ref()
+                    .filter(|attributes| attributes.has_public())
+                    .map(|attributes| attributes.public());
+                playlists.push(serde_json::json!({
+                    "id": id,
+                    "uri": item.uri(),
+                    "name": attributes.name,
+                    "description": attributes.description,
+                    "images": images,
+                    "owner": { "id": meta.owner_username() },
+                    "public": public,
+                    "collaborative": attributes.is_collaborative,
+                    "can_edit": meta.capabilities.can_edit_items(),
+                    "items": { "total": meta.length() },
+                }));
+            }
+            if !contents.truncated() || count == 0 {
+                break;
+            }
+            from += count;
+        }
+        Ok(serde_json::json!({ "items": playlists }).to_string())
+    }
+
     pub fn shutdown(&self) {
         let _ = self.spirc.shutdown();
     }
@@ -469,4 +548,14 @@ fn track(item: &AudioItem) -> Track {
         art_url,
         duration_ms: item.duration_ms,
     }
+}
+
+/// An image reference from the rootlist as a URL.
+fn image_url(reference: &str) -> Option<String> {
+    if reference.starts_with("https://") || reference.starts_with("http://") {
+        return Some(reference.to_string());
+    }
+    reference
+        .strip_prefix("spotify:image:")
+        .map(|hex| format!("https://i.scdn.co/image/{hex}"))
 }

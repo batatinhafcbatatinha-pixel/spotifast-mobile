@@ -37,8 +37,25 @@ data class Collection(
     /** ISO time an album was saved, when Spotify says. */
     val addedAt: String? = null,
     val releaseDate: String? = null,
+    val description: String = "",
+    /** Whether a playlist is public; null when Spotify does not say. */
+    val public: Boolean? = null,
+    val collaborative: Boolean = false,
+    /** Whether the account may add and remove songs, by Spotify's permission service. */
+    val canEdit: Boolean = false,
 ) {
     enum class Kind { Playlist, Album, Liked, Artist }
+
+    /** Whether the account made this playlist, and may rename, recover and restyle it. */
+    fun ownedBy(userId: String?): Boolean =
+        kind == Kind.Playlist && ownerId != null && ownerId == userId
+
+    /** Whether songs may be added to it or removed from it. */
+    fun editableBy(userId: String?): Boolean = when (kind) {
+        Kind.Playlist -> ownedBy(userId) || collaborative || canEdit
+        Kind.Liked -> true
+        else -> false
+    }
 }
 
 data class Song(
@@ -180,7 +197,33 @@ fun parsePlaylist(o: JSONObject): Collection = Collection(
     ownerId = o.optJSONObject("owner")?.optStringOrNull("id"),
     // The current API counts songs under `items`; older answers say `tracks`.
     total = (o.optJSONObject("items") ?: o.optJSONObject("tracks"))?.optInt("total") ?: 0,
+    description = o.optStringOrNull("description") ?: "",
+    public = if (o.has("public") && !o.isNull("public")) o.optBoolean("public") else null,
+    collaborative = o.optBoolean("collaborative"),
+    canEdit = o.optBoolean("can_edit"),
 )
+
+/**
+ * The library's playlists: the rootlist's when the playback session could
+ * read it, since it holds every playlist shared by invitation, with the
+ * owner names and covers the Web API's list adds; otherwise the Web API's.
+ */
+fun mergeLibrary(rootlist: List<Collection>?, web: List<Collection>): List<Collection> {
+    if (rootlist.isNullOrEmpty()) return web
+    val byUri = web.associateBy { it.uri }
+    return rootlist.mapIndexed { i, row ->
+        val listed = byUri[row.uri]
+        row.copy(
+            order = i,
+            name = row.name.ifEmpty { listed?.name ?: "" },
+            subtitle = listed?.subtitle?.ifEmpty { null } ?: row.subtitle.ifEmpty { row.ownerId ?: "" },
+            imageUrl = row.imageUrl ?: listed?.imageUrl,
+            public = row.public ?: listed?.public,
+            collaborative = row.collaborative || listed?.collaborative == true,
+            description = row.description.ifEmpty { listed?.description ?: "" },
+        )
+    }
+}
 
 fun parseAlbum(o: JSONObject): Collection = Collection(
     id = o.optString("id"),

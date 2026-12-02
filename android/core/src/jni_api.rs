@@ -166,6 +166,18 @@ pub extern "system" fn Java_io_github_batatinha_spotifast_Native_api(
     })
 }
 
+/// `library()`: every playlist in the account's library, from the rootlist.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_batatinha_spotifast_Native_library(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    run(&mut env, std::ptr::null_mut(), |env| {
+        let response = Core::get()?.library()?;
+        java(env, response)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_batatinha_spotifast_Native_connect(
     mut env: JNIEnv,

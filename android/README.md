@@ -26,7 +26,17 @@ android/
 
 ## Features
 
-- Library: Liked Songs, your playlists, saved albums
+- Library: Liked Songs, your playlists, saved albums. With playback set
+  up, the list comes from Spotify's own library list (the rootlist), so
+  playlists shared with you by invitation show too, not only the ones the
+  Web API lists
+- Playlists: create, rename, change the description and cover, make
+  public or private, delete; long-press to select several and remove them
+  from the library at once. Undo brings back what was just removed
+- Songs: add one, a selection, or a whole playlist or album to one or more
+  playlists or Liked Songs (songs already there are left out, as in
+  Spotify's apps), or remove them from a playlist you can edit;
+  long-press to select several
 - Search: songs, artists, albums, playlists
 - Playback on the phone through Spotify Connect: play, pause, skip, seek,
   shuffle, repeat, add to queue; the phone shows up as a Connect device
@@ -34,7 +44,8 @@ android/
 - Take over what is playing on another device
 - Mini player, a Now Playing screen, and the system media notification
 - Sort and filter the library: recently added, recently played, name,
-  creator, number of songs; show only playlists, albums or your own
+  creator, number of songs; show only playlists, albums, your own or
+  Spotify's
 - Sort and filter songs: recently added, title, artist, album, length,
   release date; filter by text, length, and hide explicit songs. Playing a
   sorted or filtered list plays it in the order shown
@@ -56,7 +67,8 @@ android/
 - Small and constant on storage: no audio or image cache on disk
 
 Not yet: offline downloads (librespot cannot), lyrics, podcasts browsing,
-playlist editing, Android Auto browsing.
+reordering songs in a playlist, Android Auto browsing. Removing a song
+removes every copy of it from the playlist, as the Web API does.
 
 ## Getting started
 

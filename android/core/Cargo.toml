@@ -24,6 +24,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"
 # webpki roots: Android's certificate store is not reachable from native code.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "gzip", "http2"] }
 rand = "0.9"
+# Parses the rootlist answer, as the desktop app does.
+protobuf = "3"
 sha2 = "0.10"
 base64 = "0.22"
 urlencoding = "2"
