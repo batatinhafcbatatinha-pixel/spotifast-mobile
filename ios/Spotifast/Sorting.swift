@@ -20,13 +20,14 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 }
 
 enum LibraryShow: String, CaseIterable, Identifiable {
-    case all, playlists, albums, mine
+    case all, playlists, albums, podcasts, mine
     var id: String { rawValue }
     var label: String {
         switch self {
         case .all: String(localized: "All")
         case .playlists: String(localized: "Playlists")
         case .albums: String(localized: "Albums")
+        case .podcasts: String(localized: "Podcasts")
         case .mine: String(localized: "By you")
         }
     }
@@ -77,7 +78,9 @@ struct SongFilter: Equatable {
     var text = ""
     var length = LengthFilter.any
     var hideExplicit = false
-    var active: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty || length != .any || hideExplicit }
+    /// Only songs given at least this many stars; 0 for any.
+    var minStars = 0
+    var active: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty || length != .any || hideExplicit || minStars > 0 }
 }
 
 private func key(_ text: String) -> String { text.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -95,6 +98,7 @@ func arrangeLibrary(
         case .all: true
         case .playlists: c.kind == .playlist
         case .albums: c.kind == .album
+        case .podcasts: c.kind == .show
         case .mine: c.kind == .playlist && c.ownerId != nil && c.ownerId == myId
         }
         return kindOk && (matches(c.name, text) || matches(c.subtitle, text))
@@ -122,10 +126,11 @@ func arrangeLibrary(
     }
 }
 
-func arrangeSongs(_ songs: [Song], sort: SongSort, filter: SongFilter) -> [Song] {
+func arrangeSongs(_ songs: [Song], sort: SongSort, filter: SongFilter, ratings: [String: Int] = [:]) -> [Song] {
     let shown = songs.filter { s in
         (matches(s.name, filter.text) || matches(s.artists, filter.text) || matches(s.album, filter.text)) &&
-            filter.length.contains(s.durationMs) && !(filter.hideExplicit && s.explicit)
+            filter.length.contains(s.durationMs) && !(filter.hideExplicit && s.explicit) &&
+            (filter.minStars == 0 || (ratings[s.uri] ?? 0) >= filter.minStars)
     }
     switch sort {
     case .standard: return shown.sorted { $0.order < $1.order }

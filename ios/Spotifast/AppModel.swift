@@ -9,19 +9,35 @@ enum Tab { case library, search, stats }
 final class AppModel: ObservableObject {
     @Published private(set) var status = Status()
     /// What a long operation is doing, shown with a spinner.
-    @Published private(set) var busy: String?
+    @Published var busy: String?
     @Published var error: String?
     /// A sign-in page to show in Safari.
     @Published var loginURL: URL?
 
     @Published var tab = Tab.library
     @Published var stack: [MusicList] = []
-    @Published private(set) var songs: [String: [Song]] = [:]
-    @Published private(set) var songsLoading: [String: (Int, Int)] = [:]
+    @Published var songs: [String: [Song]] = [:]
+    @Published var songsLoading: [String: (Int, Int)] = [:]
     @Published var showNowPlaying = false
 
-    @Published private(set) var playlists: [MusicList] = []
-    @Published private(set) var albums: [MusicList] = []
+    @Published var playlists: [MusicList] = []
+    @Published var albums: [MusicList] = []
+    @Published var shows: [MusicList] = []
+    /// The account's picture, for the profile button; nil when it has none.
+    @Published var userImage: String?
+    /// A short message that goes away on its own.
+    @Published var notice: String?
+    /// The work the busy screen waits on, for its Cancel.
+    var busyTask: Task<Void, Never>?
+    /// An artist's releases, by the artist's URI.
+    @Published var releases: [String: [MusicList]] = [:]
+    @Published var lyrics: (uri: String, lines: [LyricLine]?)?
+    @Published var devices: [JSON]?
+    @Published var queueSongs: [Song]?
+    /// When the sleep timer pauses; `.distantFuture` for the end of the song.
+    @Published var sleepAt: Date?
+    var sleepTask: Task<Void, Never>?
+    var sleepTrack: String?
     @Published private(set) var libraryLoading = false
     @Published private(set) var played: [String: String] = [:]
 
@@ -31,14 +47,14 @@ final class AppModel: ObservableObject {
     private var searchTask: Task<Void, Never>?
 
     @Published private(set) var player = PlayerState()
-    private var userId: String?
+    private(set) var userId: String?
 
     @Published private(set) var statsPeriod = StatsPeriod.week
     @Published var statsKind = StatsKind.artists
     @Published private(set) var stats: [StatsPeriod: ListeningStats] = [:]
     @Published private(set) var statsLoading = false
     private var statsTask: Task<Void, Never>?
-    private let playLog: PlayLog
+    let playLog: PlayLog
 
     // Remembered between launches.
     private let defaults = UserDefaults.standard
@@ -49,6 +65,14 @@ final class AppModel: ObservableObject {
     @Published var songFilter = SongFilter()
     @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance"); coverURL = nil; followCover() } }
     @Published var accent: Accent { didSet { defaults.set(accent.rawValue, forKey: "accent") } }
+    /// Explicit songs are never played or shown.
+    @Published var skipExplicit: Bool { didSet { defaults.set(skipExplicit, forKey: "skip_explicit") } }
+    /// Of a song Spotify lists twice, explicit and clean, only the explicit one.
+    @Published var onlyExplicitEdition: Bool { didSet { defaults.set(onlyExplicitEdition, forKey: "only_explicit_edition") } }
+    /// Songs and artists never played, by URI, with their names to list them.
+    @Published var blocked: [String: String] { didSet { defaults.set(blocked, forKey: "blocked") } }
+    /// The listener's stars for songs, 1 to 5, by URI.
+    @Published var ratings: [String: Int] { didSet { defaults.set(ratings, forKey: "ratings") } }
     @Published private(set) var cover: CoverColors?
     private var coverURL: String?
 
@@ -63,12 +87,18 @@ final class AppModel: ObservableObject {
         songSort = SongSort(rawValue: saved.string(forKey: "song_sort") ?? "") ?? .standard
         appearance = Appearance(rawValue: saved.string(forKey: "appearance") ?? "") ?? .system
         accent = Accent(rawValue: saved.string(forKey: "accent") ?? "") ?? .green
+        skipExplicit = saved.bool(forKey: "skip_explicit")
+        onlyExplicitEdition = saved.bool(forKey: "only_explicit_edition")
+        blocked = saved.dictionary(forKey: "blocked") as? [String: String] ?? [:]
+        ratings = saved.dictionary(forKey: "ratings") as? [String: Int] ?? [:]
+        userImage = saved.string(forKey: "me_image")
 
         let files = FileManager.default
         let data = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("spotifast")
         let cache = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("spotifast")
         try? files.createDirectory(at: data, withIntermediateDirectories: true)
         playLog = PlayLog(directory: data)
+        SongStore.directory = cache.appendingPathComponent("songs")
         do {
             try Core.initialize(dataDir: data.path, cacheDir: cache.path)
         } catch {
@@ -93,11 +123,24 @@ final class AppModel: ObservableObject {
     }
 
     var library: [MusicList] {
-        arrangeLibrary(playlists + albums, sort: librarySort, show: libraryShow, text: libraryText, myId: userId, played: played)
+        arrangeLibrary(playlists + albums + shows, sort: librarySort, show: libraryShow, text: libraryText, myId: userId, played: played)
+    }
+
+    /// The songs played here and reported from other devices, newest first.
+    var history: MusicList {
+        MusicList(spotifyId: "history", uri: "spotifast:history", name: String(localized: "History"),
+                  subtitle: String(localized: "What you played, newest first"), imageUrl: nil, kind: .history)
     }
 
     func shownSongs(_ c: MusicList) -> [Song]? {
-        songs[c.uri].map { arrangeSongs($0, sort: songSort, filter: songFilter) }
+        songs[c.uri].map { all in
+            let kept = all.filter { !(skipExplicit && $0.explicit) }
+            return arrangeSongs(keepEdition(kept, onlyExplicitEdition ? .explicit : .both), sort: songSort, filter: songFilter, ratings: ratings)
+        }
+    }
+
+    func isBlocked(_ song: Song) -> Bool {
+        blocked[song.uri] != nil || song.artistUris.contains { blocked[$0] != nil }
     }
 
     func loading(_ c: MusicList) -> (Int, Int)? { songsLoading[c.uri] }
@@ -108,10 +151,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func failed(_ error: Error) {
+    func failed(_ error: Error) {
+        if error is CancellationError { return }
         let message = error.localizedDescription
         // Cancelling is the user's own choice, not an error to report.
-        if message != "sign-in cancelled" { self.error = message }
+        if message != "sign-in cancelled" { self.error = readable(message) }
     }
 
     // ----- Sign-in -----
@@ -167,9 +211,11 @@ final class AppModel: ObservableObject {
             try? await background { try Core.signOut() }
             // What was listened to is the account's; it goes with it.
             playLog.clear()
+            SongStore.clear()
             stats = [:]
             playlists = []
             albums = []
+            shows = []
             songs = [:]
             stack = []
             await refreshStatus()
@@ -182,9 +228,16 @@ final class AppModel: ObservableObject {
         libraryLoading = true
         Task {
             do {
-                userId = try await Spotify.me().string("id")
-                playlists = try await Spotify.myPlaylists()
+                let me = try await Spotify.me()
+                userId = me.string("id")
+                userImage = imageUrl(me.objects("images"))
+                defaults.set(userImage, forKey: "me_image")
+                let web = try await Spotify.myPlaylists()
+                // The session's list adds the playlists shared by invitation.
+                let rootlist = status.playbackSignedIn ? await Spotify.rootlist() : nil
+                playlists = mergeLibrary(rootlist, web)
                 albums = try await Spotify.savedAlbums()
+                shows = (try? await Spotify.savedShows()) ?? shows
                 loadPlayed()
             } catch {
                 failed(error)
@@ -254,7 +307,17 @@ final class AppModel: ObservableObject {
     func open(_ c: MusicList) {
         songFilter = SongFilter()
         stack.append(c)
+        if c.kind == .history {
+            songs[c.uri] = historySongs()
+            return
+        }
+        if c.kind == .artist { loadReleases(c) }
         if songs[c.uri] != nil { return }
+        load(c)
+    }
+
+    /// Reads `c`'s songs, the kept ones when its version has not changed.
+    func load(_ c: MusicList) {
         Task {
             do {
                 try await Spotify.streamSongs(c) { [weak self] read, total in
@@ -348,27 +411,36 @@ final class AppModel: ObservableObject {
     /// Plays `shown` from `index`: the collection itself in Spotify's order,
     /// or, sorted or filtered, the songs as a list in the order on screen.
     func playShown(_ collection: MusicList, _ shown: [Song], from index: Int?, shuffle: Bool = false) {
-        // An artist's context ignores the song chosen, so its top songs go as a list.
-        if songSort == .standard && !songFilter.active && collection.kind != .artist {
+        // An artist's context ignores the song chosen, so its top songs go as a list;
+        // shuffling, blocking and the explicit choices need the list too.
+        if songSort == .standard && !songFilter.active && !shuffle && collection.kind != .artist && collection.kind != .history
+            && !skipExplicit && !onlyExplicitEdition && !shown.contains(where: isBlocked) {
             play(collection, index.map { shown[$0] }, shuffle: shuffle)
             return
         }
         playList(shown, from: index, shuffle: shuffle)
     }
 
-    /// Plays `shown` as a list of songs, in the order on screen, from `index`.
-    private func playList(_ shown: [Song], from index: Int?, shuffle: Bool = false) {
+    /// Plays `shown` as a list of songs, in the order on screen, from `index`;
+    /// shuffled by Spotifast's own shuffle, which spreads artists apart and
+    /// plays what was heard least recently first. Blocked songs are left out.
+    func playList(_ shown: [Song], from index: Int?, shuffle: Bool = false) {
         guard status.playbackSignedIn else {
             error = String(localized: "Set up playback on this phone first.")
             return
         }
-        let playable = shown.filter(\.playable)
+        let chosen = index.map { shown[$0] }
+        var playable = shown.filter { $0.playable && ($0 == chosen || (!isBlocked($0) && !(skipExplicit && $0.explicit))) }
         guard !playable.isEmpty else { return }
-        let start = index.flatMap { i in playable.firstIndex(of: shown[i]) } ?? 0
-        var command: [String: Any] = ["cmd": "load", "uris": playable.map(\.uri), "shuffle": shuffle]
-        if !shuffle { command["index"] = start }
-        send(command)
+        if shuffle {
+            playable = Array(smartShuffle(playable, lastPlayed: lastPlays(playLog.plays)).prefix(shuffleMax))
+        }
+        let start = chosen.flatMap { playable.firstIndex(of: $0) } ?? 0
+        send(["cmd": "load", "uris": playable.map(\.uri), "shuffle": false, "index": shuffle ? 0 : start])
     }
+
+    /// A few thousand songs keep the player's list quick to load.
+    private let shuffleMax = 2_000
 
     func toggle() { send(["cmd": "toggle"]) }
     func next() { send(["cmd": "next"]) }
@@ -392,6 +464,12 @@ final class AppModel: ObservableObject {
         // Every report, changed or not: listening time is counted between them.
         playLog.observe(state)
         if state != player {
+            if sleepAt == .distantFuture, let was = sleepTrack, state.track?.uri != was, state.track != nil {
+                // The song the timer waited for has ended.
+                sleepAt = nil
+                sleepTrack = nil
+                try? await background { try Core.command(["cmd": "pause"]) }
+            }
             let started = state.playing && !player.playing
             player = state
             if started { activateAudioSession() }
@@ -502,6 +580,384 @@ final class AppModel: ObservableObject {
                   let image = UIImage(data: answer.0),
                   let colors = coverColors(of: image), coverURL == url else { return }
             cover = colors
+        }
+    }
+}
+
+/// One line of a song's lyrics; `startMs` is nil when Spotify does not time them.
+struct LyricLine: Equatable {
+    let startMs: Int?
+    let words: String
+}
+
+// ----- What the Android app does too -----
+
+extension AppModel {
+    func showNotice(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if notice == text { notice = nil }
+        }
+    }
+
+    /// The busy screen's Cancel: stops a sign-in, or the work it shows.
+    func cancelBusy() {
+        cancelLogin()
+        busyTask?.cancel()
+        busyTask = nil
+        busy = nil
+    }
+
+    /// Runs `work` under the busy screen, which its Cancel stops.
+    func runBusy(_ message: String, _ work: @escaping @MainActor () async throws -> Void) {
+        busyTask?.cancel()
+        busy = message
+        busyTask = Task {
+            do { try await work() } catch { failed(error) }
+            busy = nil
+            busyTask = nil
+        }
+    }
+
+    // ----- History -----
+
+    func historySongs() -> [Song] {
+        playLog.plays.enumerated().map { i, play in
+            var song = Song(uri: play.uri, name: play.name, artists: play.artists.map(\.name).joined(separator: ", "),
+                            album: play.album, imageUrl: play.imageUrl, durationMs: play.durationMs, playable: true)
+            song.order = i
+            song.addedAt = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: TimeInterval(play.at) / 1000))
+            song.artistUris = play.artists.compactMap(\.uri)
+            song.albumUri = play.albumUri
+            return song
+        }
+    }
+
+    // ----- Reading again -----
+
+    /// Reads `c` again from Spotify, past the songs kept on the phone.
+    func refresh(_ c: MusicList) {
+        if c.kind == .history {
+            songs[c.uri] = historySongs()
+            return
+        }
+        SongStore.drop(c.kind == .liked ? Spotify.likedKey : c.spotifyId)
+        var fresh = c
+        fresh.snapshot = nil
+        songs[c.uri] = nil
+        load(fresh)
+    }
+
+    // ----- Artists and albums -----
+
+    func loadReleases(_ artist: MusicList) {
+        guard releases[artist.uri] == nil else { return }
+        Task {
+            do {
+                let all = try await Spotify.artistReleases(artist.spotifyId)
+                releases[artist.uri] = all
+            } catch {
+                releases[artist.uri] = []
+                failed(error)
+            }
+        }
+    }
+
+    /// Opens the artist or album behind `uri` (`spotify:artist:…`, `spotify:album:…`).
+    func openUri(_ uri: String) {
+        let parts = uri.split(separator: ":")
+        guard parts.count == 3 else { return }
+        let id = String(parts[2])
+        Task {
+            do {
+                switch parts[1] {
+                case "artist": open(try await Spotify.artist(id))
+                case "album": open(try await Spotify.album(id))
+                default: break
+                }
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    // ----- Playlists -----
+
+    /// The playlists songs may be added to.
+    var editablePlaylists: [MusicList] { playlists.filter { $0.editableBy(userId) } }
+
+    func createPlaylist(name: String, description: String = "", isPublic: Bool = false, uris: [String] = [], then: ((MusicList) -> Void)? = nil) {
+        Task {
+            do {
+                let created = try await makePlaylist(name, description: description, isPublic: isPublic, uris: uris)
+                then?(created)
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    @discardableResult
+    func makePlaylist(_ name: String, description: String, isPublic: Bool, uris: [String]) async throws -> MusicList {
+        var created = try await Spotify.createPlaylist(name: name.trimmingCharacters(in: .whitespaces),
+                                                       description: description, isPublic: isPublic)
+        created.ownerId = userId
+        created.order = -1
+        playlists = [created] + playlists
+        songs[created.uri] = []
+        if !uris.isEmpty { try await Spotify.addSongs(created.spotifyId, uris) }
+        created.total = uris.count
+        if let i = playlists.firstIndex(where: { $0.uri == created.uri }) { playlists[i] = created }
+        return created
+    }
+
+    func editPlaylist(_ c: MusicList, name: String, description: String, isPublic: Bool) {
+        Task {
+            do {
+                try await Spotify.updatePlaylist(c.spotifyId, name: name, description: description, isPublic: isPublic)
+                Core.forget(["/me/playlists", "/playlists/\(c.spotifyId)"])
+                loadLibrary()
+                showNotice(String(localized: "Playlist saved."))
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    /// Removes a playlist from the library (Spotify keeps it, unfollowed),
+    /// or an album or podcast.
+    func removeFromLibrary(_ c: MusicList) {
+        Task {
+            do {
+                try await Spotify.saveToLibrary([c.uri], save: false)
+                playlists.removeAll { $0.uri == c.uri }
+                albums.removeAll { $0.uri == c.uri }
+                shows.removeAll { $0.uri == c.uri }
+                if stack.last?.uri == c.uri { stack.removeLast() }
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    func saveToLibrary(_ c: MusicList) {
+        Task {
+            do {
+                try await Spotify.saveToLibrary([c.uri], save: true)
+                showNotice(String(localized: "Saved to your library."))
+                loadLibrary()
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    func add(_ songs: [Song], to playlist: MusicList) {
+        let uris = songs.map(\.uri)
+        Task {
+            do {
+                if playlist.kind == .liked {
+                    try await Spotify.saveToLibrary(uris, save: true)
+                } else {
+                    try await Spotify.addSongs(playlist.spotifyId, uris)
+                }
+                if var list = self.songs[playlist.uri] {
+                    list += songs.enumerated().map { i, song in
+                        var s = song
+                        s.order = list.count + i
+                        return s
+                    }
+                    self.songs[playlist.uri] = list
+                }
+                showNotice(String(localized: "Added to \(playlist.name)."))
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    func remove(_ song: Song, from collection: MusicList) {
+        let before = songs[collection.uri]
+        songs[collection.uri] = before?.filter { $0.uri != song.uri }
+        Task {
+            do {
+                if collection.kind == .liked {
+                    try await Spotify.saveToLibrary([song.uri], save: false)
+                } else {
+                    try await Spotify.removeSongs(collection.spotifyId, [song.uri])
+                }
+            } catch {
+                songs[collection.uri] = before
+                failed(error)
+            }
+        }
+    }
+
+    func like(_ song: Song, _ save: Bool) {
+        Task {
+            do {
+                try await Spotify.saveToLibrary([song.uri], save: save)
+                songs[liked.uri] = nil
+                showNotice(save ? String(localized: "Saved to Liked Songs.") : String(localized: "Removed from Liked Songs."))
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    // ----- Radio, lyrics, devices, queue -----
+
+    /// Plays Spotify's radio station seeded by `uri`: a song, an artist, an album or a playlist.
+    func startRadio(_ uri: String) {
+        guard status.playbackSignedIn else {
+            error = String(localized: "Set up playback on this phone first.")
+            return
+        }
+        Task {
+            do {
+                let text = try await background { try Core.session("radio", uri) }
+                let uris = (parseJSON(text)["uris"] as? [String]) ?? []
+                send(["cmd": "load", "uris": uris, "index": 0, "shuffle": false])
+                showNotice(String(localized: "Radio started."))
+            } catch {
+                failed(error)
+            }
+        }
+    }
+
+    func loadLyrics(_ uri: String) {
+        if lyrics?.uri == uri { return }
+        lyrics = (uri, nil)
+        Task {
+            var lines: [LyricLine] = []
+            if let text = try? await background({ try Core.session("lyrics", uri) }),
+               let o = parseJSON(text).object("lyrics") {
+                let synced = o.text("syncType") == "LINE_SYNCED"
+                lines = o.objects("lines").map { line in
+                    LyricLine(startMs: synced ? Int(line.text("startTimeMs")) : nil,
+                              words: line.text("words").replacingOccurrences(of: "♪", with: "").trimmingCharacters(in: .whitespaces))
+                }
+            }
+            if lyrics?.uri == uri { lyrics = (uri, lines) }
+        }
+    }
+
+    func loadDevices() {
+        devices = nil
+        Task {
+            do { devices = try await Spotify.devices() } catch {
+                devices = []
+                failed(error)
+            }
+        }
+    }
+
+    func playOn(_ deviceId: String) {
+        Task {
+            do { try await Spotify.transfer(to: deviceId) } catch { failed(error) }
+        }
+    }
+
+    func loadQueue() {
+        queueSongs = nil
+        Task {
+            do { queueSongs = try await Spotify.queue() } catch {
+                queueSongs = []
+                failed(error)
+            }
+        }
+    }
+
+    // ----- Blocking and stars -----
+
+    func block(_ uri: String, name: String) {
+        blocked[uri] = name
+        showNotice(String(localized: "\(name) won't play."))
+    }
+
+    func unblock(_ uri: String) { blocked[uri] = nil }
+
+    func rate(_ song: Song, _ stars: Int) {
+        ratings[song.uri] = stars == 0 ? nil : stars
+    }
+
+    // ----- Sleep timer -----
+
+    /// Pauses after `minutes`, or at the end of the song when nil.
+    func sleep(after minutes: Int?) {
+        sleepTask?.cancel()
+        if let minutes {
+            let at = Date().addingTimeInterval(TimeInterval(minutes * 60))
+            sleepAt = at
+            sleepTrack = nil
+            sleepTask = Task {
+                try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
+                if Task.isCancelled || sleepAt != at { return }
+                sleepAt = nil
+                send(["cmd": "pause"])
+            }
+        } else {
+            sleepAt = .distantFuture
+            sleepTrack = player.track?.uri
+        }
+    }
+
+    func cancelSleep() {
+        sleepTask?.cancel()
+        sleepAt = nil
+        sleepTrack = nil
+    }
+
+    // ----- The whole library at once -----
+
+    /// Plays every song of `collections` (the whole library when empty),
+    /// shuffled by Spotifast's own shuffle. Playlists that have not changed
+    /// come from the phone, so this asks Spotify little.
+    func shuffleTogether(_ collections: [MusicList] = []) {
+        let chosen = (collections.isEmpty ? [liked] + playlists + albums : collections)
+            .filter { $0.kind != .show && $0.kind != .history }
+        runBusy(String(localized: "Gathering songs…")) { [weak self] in
+            guard let self else { return }
+            var all: [Song] = []
+            for (i, c) in chosen.enumerated() {
+                try Task.checkCancellation()
+                self.busy = String(localized: "Gathering songs \(i + 1) of \(chosen.count)…")
+                if let read = self.songs[c.uri] {
+                    all += read
+                } else if let read = try? await Spotify.allSongs(c) {
+                    all += read
+                }
+            }
+            try Task.checkCancellation()
+            self.playList(all, from: nil, shuffle: true)
+        }
+    }
+
+    // ----- Import and export -----
+
+    /// Makes a playlist from an M3U or CSV file's songs, found by name in Spotify.
+    func importPlaylist(_ text: String, fileName: String) {
+        let tracks = parseImport(text)
+        guard !tracks.isEmpty else {
+            error = String(localized: "No songs found in that file.")
+            return
+        }
+        runBusy(String(localized: "Importing…")) { [weak self] in
+            guard let self else { return }
+            var uris: [String] = []
+            for (i, track) in tracks.enumerated() {
+                try Task.checkCancellation()
+                self.busy = String(localized: "Importing \(i + 1) of \(tracks.count)…")
+                if let found = try await Spotify.find(track) { uris.append(found.uri) }
+            }
+            let name = (fileName as NSString).deletingPathExtension
+            var seen = Set<String>()
+            let created = try await self.makePlaylist(name.isEmpty ? String(localized: "Imported playlist") : name,
+                                                      description: "", isPublic: false,
+                                                      uris: uris.filter { seen.insert($0).inserted })
+            self.showNotice(String(localized: "Imported \(uris.count) of \(tracks.count) songs."))
+            self.open(created)
         }
     }
 }
