@@ -482,6 +482,74 @@ impl Engine {
         .to_string())
     }
 
+    /// An artist's releases in `groups` (the Web API's `include_groups`:
+    /// `album`, `single`, `compilation`, `appears_on`) through the playback
+    /// session, shaped like one page of `/artists/{id}/albums` that holds
+    /// all of them (at most `max`). The session lists each record once, its
+    /// current edition; the records are read 16 at a time.
+    pub async fn artist_releases(&self, id: &str, groups: &[&str], max: usize) -> Result<String> {
+        use librespot_core::spotify_id::SpotifyId;
+        use librespot_metadata::{Album, Artist, Metadata};
+        let uri = SpotifyUri::Artist { id: SpotifyId::from_base62(id)? };
+        let artist = Artist::get(&self.session, &uri).await?;
+        let mut wanted: Vec<(SpotifyUri, &str)> = Vec::new();
+        for group in groups {
+            let list = match *group {
+                "album" => &artist.albums,
+                "single" => &artist.singles,
+                "compilation" => &artist.compilations,
+                "appears_on" => &artist.appears_on_albums,
+                _ => continue,
+            };
+            for album in list.current_releases() {
+                if !wanted.iter().any(|(seen, _)| seen == album) {
+                    wanted.push((album.clone(), group));
+                }
+            }
+        }
+        wanted.truncate(max);
+        let mut items: Vec<Option<serde_json::Value>> = vec![None; wanted.len()];
+        for (chunk_index, chunk) in wanted.chunks(16).enumerate() {
+            let mut reads = tokio::task::JoinSet::new();
+            for (offset, (album_uri, _)) in chunk.iter().enumerate() {
+                let session = self.session.clone();
+                let album_uri = album_uri.clone();
+                let index = chunk_index * 16 + offset;
+                reads.spawn(async move { (index, Album::get(&session, &album_uri).await.ok()) });
+            }
+            while let Some(Ok((index, album))) = reads.join_next().await {
+                let Some(album) = album else { continue };
+                let (album_uri, group) = &wanted[index];
+                let date = &album.date;
+                let artists: Vec<_> = album
+                    .artists
+                    .iter()
+                    .map(|artist| serde_json::json!({ "name": artist.name, "uri": artist.id.to_uri() }))
+                    .collect();
+                // The Web API calls an EP a single, and so does this answer.
+                let album_type = match album.album_type {
+                    librespot_metadata::album::AlbumType::SINGLE | librespot_metadata::album::AlbumType::EP => "single",
+                    librespot_metadata::album::AlbumType::COMPILATION => "compilation",
+                    _ => "album",
+                };
+                items[index] = Some(serde_json::json!({
+                    "id": album_uri.to_id(),
+                    "uri": album_uri.to_uri(),
+                    "name": album.name,
+                    "album_type": album_type,
+                    "album_group": group,
+                    "release_date": format!("{:04}-{:02}-{:02}", date.year(), u8::from(date.month()), date.day()),
+                    "images": images(&album.covers),
+                    "artists": artists,
+                    "total_tracks": album.tracks().count(),
+                }));
+            }
+        }
+        let items: Vec<_> = items.into_iter().flatten().collect();
+        Ok(serde_json::json!({ "items": items, "total": items.len(), "limit": items.len().max(1), "next": null })
+            .to_string())
+    }
+
     /// The account's whole playlist library from the rootlist, in Spotify's
     /// order, shaped as the Web API's `/me/playlists` items. Unlike that
     /// list it holds every playlist shared by invitation, each with

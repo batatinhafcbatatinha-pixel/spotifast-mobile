@@ -263,11 +263,11 @@ impl Core {
     /// URL (the `next` link of a page). Returns the response body, `{}` when
     /// Spotify sends none.
     pub fn api(&self, method: &str, path: &str, body: Option<String>) -> Result<String> {
-        let answer = self.web_api(method, path, body);
         // Spotify refuses an artist's popular songs to apps in development
-        // mode; the playback session still has them.
-        if answer.is_err()
-            && method == "GET"
+        // mode, so asking the Web API first only spent the Client ID's
+        // limit; the playback session has them, and the Web API is the
+        // fallback while it is not connected.
+        if method == "GET"
             && let Some(id) = path
                 .strip_prefix("/artists/")
                 .and_then(|rest| rest.strip_suffix("/top-tracks"))
@@ -275,6 +275,7 @@ impl Core {
         {
             return Ok(tracks);
         }
+        let answer = self.web_api(method, path, body);
         // An album or an artist the Web API refuses (a 429 with nothing
         // kept) is read through the playback session, which has its own limits.
         if answer.is_err() && method == "GET" {
@@ -326,6 +327,9 @@ impl Core {
 
     /// A read over the playback session: `lyrics`, `radio`, `credits` or `cover` of `uri`.
     pub fn session_read(&self, what: &str, uri: &str) -> Result<String> {
+        if what == "releases" {
+            return self.session_releases(uri);
+        }
         self.rt.block_on(async {
             let engine = self.engine.lock().await.clone();
             let engine = engine.ok_or_else(|| anyhow!("Playback is not connected."))?;
@@ -337,6 +341,37 @@ impl Core {
                 _ => Err(anyhow!("unknown session read {what}")),
             }
         })
+    }
+
+    /// An artist's releases for `path`, the first page's Web API path
+    /// (`/artists/{id}/albums?include_groups=…`), read through the playback
+    /// session in one answer that holds them all. Kept under that path like
+    /// a Web API answer, so it is the same day's answer whichever gave it.
+    fn session_releases(&self, path: &str) -> Result<String> {
+        let (plain, query) = path.split_once('?').unwrap_or((path, ""));
+        let id = plain
+            .strip_prefix("/artists/")
+            .and_then(|rest| rest.strip_suffix("/albums"))
+            .ok_or_else(|| anyhow!("not an artist's releases: {path}"))?;
+        let groups: Vec<&str> = query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("include_groups="))
+            .map(|list| list.split(',').collect())
+            .unwrap_or_else(|| vec!["album", "single", "compilation", "appears_on"]);
+        let url = format!("{API_BASE}{path}");
+        if let Some(lifetime) = api_cache::lifetime(plain)
+            && let Some((text, age)) = self.api_cache.get(plain, &url)
+            && age < lifetime
+        {
+            return Ok(text);
+        }
+        let found = self.rt.block_on(async {
+            let engine = self.engine.lock().await.clone();
+            let engine = engine.ok_or_else(|| anyhow!("Playback is not connected."))?;
+            engine.artist_releases(id, &groups, MAX_SESSION_RELEASES).await
+        })?;
+        self.api_cache.put(plain, &url, &found);
+        Ok(found)
     }
 
     fn session_top_tracks(&self, id: &str) -> Result<String> {
@@ -570,6 +605,10 @@ impl Core {
 }
 
 const LIMITS_FILE: &str = "api-limits.json";
+
+/// The most releases one artist's tab reads through the session, as the
+/// app reads at most through the Web API.
+const MAX_SESSION_RELEASES: usize = 300;
 
 /// An endpoint with its Spotify ids (22 letters and digits) as `{id}`:
 /// `/playlists/0h08oOyjeHO7vyWSxXepk5/items` is `/playlists/{id}/items`.

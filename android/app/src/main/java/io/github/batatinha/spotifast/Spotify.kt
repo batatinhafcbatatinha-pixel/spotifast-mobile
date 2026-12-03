@@ -64,12 +64,16 @@ object Spotify {
     }
 
     /**
-     * An artist's releases in [group], newest first. A personal app gets 10
-     * a page, so after the first the rest are asked for a few at a time.
+     * An artist's releases in [group], newest first. The playback session
+     * gives them all in one answer and spends none of the Client ID's Web
+     * API limit, which a big artist's tabs used to drain (10 a page, up to
+     * 30 pages each). The Web API is the fallback when playback is not
+     * connected: after its first page the rest are asked for a few at a time.
      */
     suspend fun artistReleases(id: String, group: ReleaseGroup): List<Collection> {
         val first = "/artists/$id/albums?include_groups=${group.groups}&limit=$RELEASES_PAGE"
-        val page = get(first)
+        val fromSession = withContext(Dispatchers.IO) { runCatching { JSONObject(Native.session("releases", first)) }.getOrNull() }
+        val page = fromSession ?: get(first)
         val items = page.optJSONArray("items").objects().toMutableList()
         val total = page.optInt("total", items.size).coerceAtMost(MAX_RELEASES)
         val offsets = remainingOffsets(items.size, total, RELEASES_PAGE)

@@ -304,11 +304,21 @@ enum Spotify {
         }
     }
 
-    /// Every release of an artist: albums, singles, compilations and appearances.
+    /// Every release of an artist: albums, singles, compilations and
+    /// appearances. The playback session gives them all in one answer and
+    /// spends none of the Client ID's Web API limit; the Web API's pages
+    /// are the fallback while playback is not connected.
     static func artistReleases(_ id: String) async throws -> [MusicList] {
         var seen = Set<String>()
-        return try await pages("/artists/\(id)/albums?include_groups=album,single,compilation,appears_on&limit=50", max: 300)
-            .map(parseAlbum).filter { seen.insert($0.uri).inserted }
+        let first = "/artists/\(id)/albums?include_groups=album,single,compilation,appears_on&limit=50"
+        let fromSession = try? await background { try Core.session("releases", first) }
+        let items: [JSON]
+        if let fromSession {
+            items = parseJSON(fromSession).objects("items")
+        } else {
+            items = try await pages(first, max: 300)
+        }
+        return items.map(parseAlbum).filter { seen.insert($0.uri).inserted }
     }
 
     static func artist(_ id: String) async throws -> MusicList { parseArtist(try await get("/artists/\(id)")) }
