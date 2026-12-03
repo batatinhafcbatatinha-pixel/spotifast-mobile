@@ -216,8 +216,9 @@ fun AddToPlaylistSheet(vm: AppViewModel) {
 }
 
 /**
- * Changes how a song stored on the phone shows in Spotifast: its title,
- * artist, album and cover. The file itself is left as it is.
+ * Changes a song stored on the phone: its title, artist, album and cover.
+ * Spotifast shows the change at once, and writes it into the file when
+ * Android allows, so other music apps show it too.
  */
 @Composable
 fun LocalSongDialog(vm: AppViewModel, song: io.github.batatinha.spotifast.Song, onDismiss: () -> Unit) {
@@ -228,6 +229,14 @@ fun LocalSongDialog(vm: AppViewModel, song: io.github.batatinha.spotifast.Song, 
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { picture = it ?: picture }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Android asks the listener before an app changes a file it did not make.
+    val allow = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) vm.writeLocalFile(song, title, artist, album, picture)
+        onDismiss()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_song_info)) },
@@ -254,7 +263,20 @@ fun LocalSongDialog(vm: AppViewModel, song: io.github.batatinha.spotifast.Song, 
             }
         },
         confirmButton = {
-            TextButton(onClick = { vm.editLocal(song, title, artist, album, picture); onDismiss() }) { Text(stringResource(R.string.save)) }
+            TextButton(onClick = {
+                vm.editLocal(song, title, artist, album, picture)
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val request = android.provider.MediaStore.createWriteRequest(
+                        context.contentResolver,
+                        listOf(io.github.batatinha.spotifast.LocalMusic.contentUri(song)),
+                    )
+                    allow.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+                } else {
+                    // Older Android lets the app write where it can read.
+                    vm.writeLocalFile(song, title, artist, album, picture)
+                    onDismiss()
+                }
+            }) { Text(stringResource(R.string.save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

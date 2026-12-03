@@ -32,6 +32,7 @@ fun collectionToJson(c: Collection): JSONObject = JSONObject()
     .put("order", c.order).put("owner", c.ownerId).put("added_at", c.addedAt).put("description", c.description)
     .put("public", c.public).put("collaborative", c.collaborative).put("can_edit", c.canEdit)
     .put("group", c.group).put("artists", if (c.artistUris.isEmpty()) null else JSONArray(c.artistUris))
+    .put("snapshot", c.snapshot)
 
 fun collectionFromJson(o: JSONObject): Collection? = runCatching {
     Collection(
@@ -52,6 +53,7 @@ fun collectionFromJson(o: JSONObject): Collection? = runCatching {
         canEdit = o.optBoolean("can_edit"),
         group = o.optStringOrNull("group"),
         artistUris = o.optJSONArray("artists").strings(),
+        snapshot = o.optStringOrNull("snapshot"),
     )
 }.getOrNull()
 
@@ -166,6 +168,10 @@ fun Play.toSong(order: Int): Song = Song(
 
 /** Each song's number of plays in the log. */
 fun playCounts(plays: List<Play>): Map<String, Int> = plays.groupingBy { it.uri }.eachCount()
+
+/** When a Spotify refusal ends, as a Unix time, from the core's "Too many requests (until …)". */
+fun limitedUntil(message: String): Long? =
+    Regex("Too many requests \\(until (\\d+)\\)").find(message)?.groupValues?.get(1)?.toLongOrNull()
 
 /** A track to look for in Spotify, read from an imported file. */
 data class ImportedTrack(val title: String, val artist: String)

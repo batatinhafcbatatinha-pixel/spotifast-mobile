@@ -359,7 +359,7 @@ private fun QueueView(vm: AppViewModel) {
                     Text(stringResource(R.string.next_up), style = MaterialTheme.typography.labelLarge, color = Muted, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(song.imageUrl, 44.dp)
+                    Cover(song.imageUrl, 44.dp, seed = song.album.ifBlank { song.name })
                     Spacer(Modifier.size(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(song.name, color = if (i == 0) Green else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

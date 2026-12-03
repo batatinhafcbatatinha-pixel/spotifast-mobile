@@ -58,6 +58,12 @@ pub struct State {
     /// The Connect client that last told this device what to play.
     active_client: String,
     error: Option<String>,
+    /// The queue ran out (or nothing was loaded): play has nothing to resume.
+    #[serde(skip)]
+    stopped: bool,
+    /// What this phone last loaded, to start over from when stopped.
+    #[serde(skip)]
+    last_load: Option<(Option<String>, Vec<String>)>,
 }
 
 #[derive(Deserialize)]
@@ -351,6 +357,113 @@ impl Engine {
         .to_string())
     }
 
+    /// A playlist's songs read through the playback session, shaped like
+    /// the Web API's `/playlists/{id}/items` with every song in one page:
+    /// what a playlist shows while the Web API refuses it (a 429 that can
+    /// last hours). Songs are read 16 at a time; episodes are left out.
+    pub async fn playlist_items(&self, id: &str) -> Result<String> {
+        use librespot_core::spotify_id::SpotifyId;
+        use librespot_metadata::{Metadata, Playlist, Track as MetadataTrack};
+        let uri = SpotifyUri::Playlist { user: None, id: SpotifyId::from_base62(id)? };
+        let playlist = Playlist::get(&self.session, &uri).await?;
+        let entries: Vec<(SpotifyUri, String)> = playlist
+            .contents
+            .items
+            .iter()
+            .map(|item| (item.id.clone(), iso_time(&item.attributes.timestamp)))
+            .collect();
+        let mut items: Vec<Option<serde_json::Value>> = vec![None; entries.len()];
+        for (chunk_index, chunk) in entries.chunks(16).enumerate() {
+            let mut reads = tokio::task::JoinSet::new();
+            for (offset, (track_uri, _)) in chunk.iter().enumerate() {
+                if !matches!(track_uri, SpotifyUri::Track { .. }) {
+                    continue;
+                }
+                let session = self.session.clone();
+                let track_uri = track_uri.clone();
+                let index = chunk_index * 16 + offset;
+                reads.spawn(async move { (index, MetadataTrack::get(&session, &track_uri).await.ok()) });
+            }
+            while let Some(Ok((index, track))) = reads.join_next().await {
+                let Some(track) = track else { continue };
+                let (track_uri, added_at) = &entries[index];
+                let artists: Vec<_> = track
+                    .artists
+                    .iter()
+                    .map(|artist| serde_json::json!({ "name": artist.name, "uri": artist.id.to_uri() }))
+                    .collect();
+                let date = &track.album.date;
+                items[index] = Some(serde_json::json!({
+                    "added_at": added_at,
+                    "item": {
+                        "uri": track_uri.to_uri(),
+                        "name": track.name,
+                        "duration_ms": track.duration,
+                        "explicit": track.is_explicit,
+                        "artists": artists,
+                        "album": {
+                            "name": track.album.name,
+                            "uri": track.album.id.to_uri(),
+                            "images": images(&track.album.covers),
+                            "release_date": format!("{:04}-{:02}-{:02}", date.year(), u8::from(date.month()), date.day()),
+                        },
+                    },
+                }));
+            }
+        }
+        let items: Vec<_> = items.into_iter().flatten().collect();
+        Ok(serde_json::json!({ "items": items, "total": items.len(), "limit": items.len().max(1), "next": null })
+            .to_string())
+    }
+
+    /// The cover Spotify shows for playlist `uri`, as `{"url": …}` (null
+    /// when it has no songs with covers): its own picture, or else the
+    /// mosaic of its first four albums Spotify draws, or one album's cover
+    /// when it has fewer. For playlists listed without pictures, as the
+    /// session's library list is.
+    pub async fn playlist_cover(&self, uri: &str) -> Result<String> {
+        use librespot_metadata::{Metadata, Playlist, Track as MetadataTrack};
+        let playlist = Playlist::get(&self.session, &SpotifyUri::from_uri(uri)?).await?;
+        let attributes = &playlist.attributes;
+        let own = attributes
+            .picture_sizes
+            .iter()
+            .find(|size| size.target_name == "large")
+            .or_else(|| attributes.picture_sizes.first())
+            .map(|size| size.url.clone())
+            .filter(|url| !url.is_empty())
+            .or_else(|| {
+                (!attributes.picture.is_empty()).then(|| {
+                    let hex: String = attributes.picture.iter().map(|byte| format!("{byte:02x}")).collect();
+                    format!("https://i.scdn.co/image/{hex}")
+                })
+            });
+        if let Some(url) = own {
+            return Ok(serde_json::json!({ "url": url }).to_string());
+        }
+        let mut covers: Vec<String> = Vec::new();
+        let tracks = playlist.contents.items.iter().filter(|item| matches!(item.id, SpotifyUri::Track { .. }));
+        // A few songs past the fourth album, for playlists that start with
+        // several songs of one record; never a long walk.
+        for item in tracks.take(24) {
+            let Ok(track) = MetadataTrack::get(&self.session, &item.id).await else { continue };
+            let Some(cover) = track.album.covers.iter().max_by_key(|image| image.width) else { continue };
+            let id = cover.id.to_base16();
+            if !covers.contains(&id) {
+                covers.push(id);
+            }
+            if covers.len() == 4 {
+                break;
+            }
+        }
+        let url = match covers.len() {
+            0 => None,
+            4 => Some(format!("https://mosaic.scdn.co/640/{}", covers.concat())),
+            _ => Some(format!("https://i.scdn.co/image/{}", covers[0])),
+        };
+        Ok(serde_json::json!({ "url": url }).to_string())
+    }
+
     /// An artist's name and pictures through the playback session, shaped
     /// like the Web API's `/artists/{id}`. The session has no genres, so the
     /// answer leaves them out rather than say there are none.
@@ -529,9 +642,34 @@ impl Engine {
         let _ = self.spirc.shutdown();
     }
 
+    /// Loads the song shown again when the player has stopped; whether it did.
+    fn restart_stopped(&self) -> Result<bool> {
+        let (track, last_load) = {
+            let state = self.state.lock().unwrap();
+            if !state.stopped {
+                return Ok(false);
+            }
+            let Some(track) = state.track.as_ref().map(|track| track.uri.clone()) else {
+                return Ok(false);
+            };
+            (track, state.last_load.clone())
+        };
+        let (context, uris) = match last_load {
+            Some((Some(context), _)) => (Some(context), Vec::new()),
+            Some((None, uris)) if uris.contains(&track) => (None, uris),
+            _ => (None, vec![track.clone()]),
+        };
+        self.command(Command::Load { context, uris, offset: Some(track), index: None, shuffle: false, position_ms: 0 })?;
+        Ok(true)
+    }
+
     pub fn command(&self, command: Command) -> Result<()> {
         let spirc = &self.spirc;
         match command {
+            // Stopped (the queue ran out, say after skipping its explicit
+            // songs), librespot's play does nothing: the song shown is loaded
+            // again, in what it was played from, and starts.
+            Command::Toggle | Command::Play if self.restart_stopped()? => {}
             Command::Toggle => spirc.play_pause()?,
             Command::Play => spirc.play()?,
             Command::Pause => spirc.pause()?,
@@ -577,6 +715,7 @@ impl Engine {
                         repeat_track: repeat == "track",
                     })),
                 };
+                self.state.lock().unwrap().last_load = Some((context.clone(), uris.clone()));
                 let request = match context {
                     Some(context) => LoadRequest::from_context_uri(context, options),
                     None if !uris.is_empty() => LoadRequest::from_tracks(uris, options),
@@ -603,24 +742,28 @@ async fn run_events(
 fn apply_event(state: &mut State, event: PlayerEvent) {
     match event {
         PlayerEvent::Stopped { .. } => {
+            state.stopped = true;
             state.playing = false;
             state.loading = false;
             state.position_ms = 0;
             state.position_at = now_ms();
         }
         PlayerEvent::Loading { position_ms, .. } => {
+            state.stopped = false;
             state.loading = true;
             state.position_ms = position_ms;
             state.position_at = now_ms();
             state.error = None;
         }
         PlayerEvent::Playing { position_ms, .. } => {
+            state.stopped = false;
             state.playing = true;
             state.loading = false;
             state.position_ms = position_ms;
             state.position_at = now_ms();
         }
         PlayerEvent::Paused { position_ms, .. } => {
+            state.stopped = false;
             state.playing = false;
             state.loading = false;
             state.position_ms = position_ms;
@@ -694,6 +837,21 @@ fn track(item: &AudioItem) -> Track {
 }
 
 /// An image reference from the rootlist as a URL.
+/// A time as the Web API writes it, `2026-12-02T15:04:05Z`.
+/// librespot builds its dates from Unix timestamps, so they are in UTC.
+fn iso_time(date: &librespot_core::date::Date) -> String {
+    let utc = &**date;
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        utc.year(),
+        u8::from(utc.month()),
+        utc.day(),
+        utc.hour(),
+        utc.minute(),
+        utc.second()
+    )
+}
+
 /// Pictures as the Web API lists them: `{url, width, height}`, largest first.
 fn images(list: &librespot_metadata::image::Images) -> Vec<serde_json::Value> {
     let mut sorted: Vec<_> = list.iter().collect();

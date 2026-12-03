@@ -50,6 +50,8 @@ data class Collection(
     val group: String? = null,
     /** A release's artists, by URI. */
     val artistUris: List<String> = emptyList(),
+    /** A playlist's version (Spotify's `snapshot_id`): it changes with its songs. */
+    val snapshot: String? = null,
 ) {
     /** [Profile] is the account's own page, opened like a collection. */
     enum class Kind { Playlist, Album, Liked, Artist, Profile, Show, Local, Virtual, Folder }
@@ -217,6 +219,7 @@ fun parsePlaylist(o: JSONObject): Collection = Collection(
     public = if (o.has("public") && !o.isNull("public")) o.optBoolean("public") else null,
     collaborative = o.optBoolean("collaborative"),
     canEdit = o.optBoolean("can_edit"),
+    snapshot = o.optStringOrNull("snapshot_id"),
 )
 
 /**
@@ -237,6 +240,7 @@ fun mergeLibrary(rootlist: List<Collection>?, web: List<Collection>): List<Colle
             public = row.public ?: listed?.public,
             collaborative = row.collaborative || listed?.collaborative == true,
             description = row.description.ifEmpty { listed?.description ?: "" },
+            snapshot = row.snapshot ?: listed?.snapshot,
         )
     }
 }

@@ -77,7 +77,7 @@ private fun Card(collection: Collection, onClick: () -> Unit) {
         Modifier.width(140.dp).clickable(onClick = onClick),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
-        Cover(collection.imageUrl, 140.dp, round = round)
+        Cover(collection.imageUrl, 140.dp, round = round, art = collection.coverArt())
         Text(
             collection.name,
             maxLines = 2,

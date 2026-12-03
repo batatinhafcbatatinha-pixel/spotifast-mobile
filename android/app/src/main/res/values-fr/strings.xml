@@ -278,7 +278,7 @@
     <string name="song_title">Titre</string>
     <string name="song_album">Album</string>
     <string name="local_no_queue">La file d\'attente de Spotify n\'accepte que des titres Spotify.</string>
-    <string name="local_edit_note">Cela change l\'affichage du titre dans Spotifast ; le fichier reste tel quel.</string>
+    <string name="local_edit_note">C\'est aussi enregistré dans le fichier, pour que les autres apps de musique l\'affichent. Android demande d\'abord.</string>
     <string name="cover_chosen">Pochette choisie</string>
 
     <!-- Tools -->
@@ -425,4 +425,11 @@
     <string name="up_to_date">Spotifast %s est la dernière version.</string>
     <string name="allow_installing">Autorisez Spotifast à installer des applis, puis touchez à nouveau Mettre à jour.</string>
     <string name="update_failed">La mise à jour n\'a pas été installée. %s</string>
+    <string name="only_explicit_edition">Seulement l\'explicite s\'il y a les deux</string>
+    <string name="special_playlists">Playlists spéciales</string>
+    <string name="rate_limited">Spotify refuse cela pour le moment. Réessayez dans un moment.</string>
+    <string name="rate_limited_until">Spotify refuse cela jusqu\'à %1$s. Réessayez ensuite.</string>
+    <string name="import_waiting">Les titres de « %1$s » ont été trouvés. Spotify ne permet pas de créer des playlists avant %2$s : elle sera créée toute seule à ce moment-là.</string>
+    <string name="saved_in_file">Enregistré dans le fichier du titre.</string>
+    <string name="file_not_saved">Visible dans Spotifast, mais pas enregistré dans le fichier : %1$s</string>
 </resources>

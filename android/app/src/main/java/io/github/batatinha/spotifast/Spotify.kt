@@ -34,7 +34,11 @@ object Spotify {
     }
 
     private suspend fun send(method: String, path: String, body: String? = null): JSONObject =
-        withContext(Dispatchers.IO) { JSONObject(Native.api(method, path, body)) }
+        withContext(Dispatchers.IO) { JSONObject(Native.api(method, path, body)) }.also {
+            // The app changed these songs itself: the kept copy is out of date.
+            Regex("^/playlists/([A-Za-z0-9]+)/items").find(path)?.let { m -> SongStore.drop(m.groupValues[1]) }
+            if (path.startsWith("/me/library") || path.startsWith("/me/tracks")) SongStore.drop(LIKED_KEY)
+        }
 
     suspend fun me(): JSONObject = get("/me")
 
@@ -73,10 +77,21 @@ object Spotify {
             val pages = coroutineScope { batch.map { offset -> async { get("$first&offset=$offset") } }.awaitAll() }
             pages.forEach { items += it.optJSONArray("items").objects() }
         }
-        return items.map(::parseAlbum).distinctBy { it.uri }
+        return Editions.releases(items.map(::parseAlbum), edition) { album -> runCatching { albumIsExplicit(album.id) }.getOrNull() }
             .sortedByDescending { it.releaseDate ?: "" }
             .mapIndexed { i, album -> album.copy(order = i) }
     }
+
+    /**
+     * Which edition to show of a record or song Spotify has both explicit
+     * and clean: the app's choice, set by the view model.
+     */
+    @Volatile
+    var edition: Edition = Edition.Both
+
+    /** Whether any song of album [id] is explicit; the album answer is kept for a day. */
+    private suspend fun albumIsExplicit(id: String): Boolean =
+        get("/albums/$id").optJSONObject("tracks")?.optJSONArray("items").objects().any { it.optBoolean("explicit") }
 
     /** An artist's latest albums and singles, the first page Spotify gives. */
     suspend fun newestReleases(id: String): List<Collection> =
@@ -153,10 +168,16 @@ object Spotify {
                 ?.copy(order = i, addedAt = saved.optStringOrNull("added_at"))
         }.distinctBy { it.uri }
 
-    suspend fun likedSongs(): List<Song> = saved(pages("/me/tracks?limit=50"))
+    suspend fun likedSongs(): List<Song> = allSongs(
+        Collection(id = "", uri = "spotify:collection:tracks", name = "", subtitle = "", imageUrl = null, kind = Collection.Kind.Liked),
+    )
 
-    suspend fun playlistSongs(id: String): List<Song> =
-        saved(pages("/playlists/$id/items?limit=50&additional_types=track,episode"))
+    /** Every song of a playlist or of Liked Songs, kept ones when still current. */
+    private suspend fun allSongs(collection: Collection): List<Song> {
+        var all = emptyList<Song>()
+        streamSongs(collection) { read, _ -> all = read }
+        return all
+    }
 
     /** Entries that carry the song with the time it was added, numbered from [start]. */
     private fun saved(entries: List<JSONObject>, start: Int = 0): List<Song> = entries.mapNotNull { entry ->
@@ -181,12 +202,45 @@ object Spotify {
                 return
             }
         }
+        val key = if (collection.kind == Collection.Kind.Liked) LIKED_KEY else collection.id
+        val kept = withContext(Dispatchers.IO) { SongStore.get(key) }
+        // A playlist whose version is the kept one's has the kept songs; one
+        // listed without a version uses them for as long as the API cache would.
+        if (kept != null && collection.kind == Collection.Kind.Playlist &&
+            (kept.version == collection.snapshot || (collection.snapshot == null && System.currentTimeMillis() - kept.savedAt < UNVERSIONED_MS))
+        ) {
+            onPage(kept.songs, kept.songs.size)
+            return
+        }
+        val page = try {
+            get(first)
+        } catch (e: Exception) {
+            // Refused or offline: the songs as last read beat none.
+            if (kept == null) throw e
+            onPage(kept.songs, kept.songs.size)
+            return
+        }
+        val items = page.optJSONArray("items").objects()
+        val total = page.optInt("total", items.size)
+        // Liked Songs has no version: the newest save and the count stand in,
+        // read from the first page (one call instead of all of them).
+        val version = if (collection.kind == Collection.Kind.Liked) {
+            val newest = items.firstOrNull()
+            "$total|${newest?.optStringOrNull("added_at")}|${(newest?.optJSONObject("track") ?: newest?.optJSONObject("item"))?.optStringOrNull("uri")}"
+        } else {
+            collection.snapshot
+        }
+        if (kept != null && version != null && kept.version == version) {
+            onPage(kept.songs, kept.songs.size)
+            return
+        }
         val read = mutableListOf<Song>()
-        val page = get(first)
-        read += saved(page.optJSONArray("items").objects())
-        val total = page.optInt("total", read.size)
+        read += saved(items)
         onPage(read.toList(), total)
-        if (page.optStringOrNull("next") == null) return
+        if (page.optStringOrNull("next") == null) {
+            keep(key, version, read)
+            return
+        }
         // The first page says how many there are, so the rest is asked for
         // a few pages at a time instead of one after another: 601 liked
         // songs took 13 round trips in a row (5.1 s on the emulator).
@@ -199,7 +253,18 @@ object Spotify {
             pages.forEach { read += saved(it.optJSONArray("items").objects(), start = read.size) }
             onPage(read.toList(), total)
         }
+        keep(key, version, read)
     }
+
+    private suspend fun keep(key: String, version: String?, songs: List<Song>) {
+        // Unversioned playlists are kept too, stamped with when they were read.
+        withContext(Dispatchers.IO) { SongStore.put(key, version ?: "", songs) }
+    }
+
+    private const val LIKED_KEY = "liked"
+
+    /** How long the songs of a playlist listed without a version are trusted, like the API cache. */
+    private const val UNVERSIONED_MS = 15 * 60 * 1000L
 
     /** Pages fetched at once; few enough to stay well inside Spotify's rate limit. */
     private const val PARALLEL_PAGES = 4
@@ -210,13 +275,21 @@ object Spotify {
      */
     suspend fun recentlyPlayed(): RecentlyPlayed {
         val items = get("/me/player/recently-played?limit=50").optJSONArray("items").objects()
+        val played = playedByContext(items)
+        return RecentlyPlayed(items.mapNotNull(Play::fromRecent), played)
+    }
+
+    /** When each playlist, album or artist was last played from, by URI, among [plays]. */
+    fun playedByContext(plays: List<JSONObject>): Map<String, String> {
         val played = mutableMapOf<String, String>()
-        items.forEach { play ->
-            val uri = play.optJSONObject("context")?.optStringOrNull("uri") ?: return@forEach
+        plays.forEach { play ->
+            // A context played in Spotify's enhanced mode comes as
+            // spotify:playlist:…?sessionId=…&mode=enhanced: the playlist is the part before "?".
+            val uri = play.optJSONObject("context")?.optStringOrNull("uri")?.substringBefore('?') ?: return@forEach
             val at = play.optString("played_at")
             if (at > (played[uri] ?: "")) played[uri] = at
         }
-        return RecentlyPlayed(items.mapNotNull(Play::fromRecent), played)
+        return played
     }
 
     /** Spotify's ranking of the account's artists over [range] (`short_term` and so on). */
@@ -241,24 +314,27 @@ object Spotify {
     }
 
     suspend fun artistTopSongs(id: String): List<Song> =
-        get("/artists/$id/top-tracks").optJSONArray("tracks").objects().mapNotNull { parseSong(it) }
+        Editions.songs(get("/artists/$id/top-tracks").optJSONArray("tracks").objects().mapNotNull { parseSong(it) }, edition)
             .mapIndexed { i, song -> song.copy(order = i) }
 
     suspend fun search(query: String): SearchResults {
         val q = URLEncoder.encode(query, "UTF-8")
         val o = get("/search?q=$q&type=track,album,artist,playlist&limit=10")
         return SearchResults(
-            songs = o.optJSONObject("tracks")?.optJSONArray("items").objects().mapNotNull { parseSong(it) },
-            albums = o.optJSONObject("albums")?.optJSONArray("items").objects().map(::parseAlbum),
+            songs = Editions.songs(o.optJSONObject("tracks")?.optJSONArray("items").objects().mapNotNull { parseSong(it) }, edition),
+            // Search finds the explicit edition of a record first, so the first
+            // of two alike stays: asking each album would cost ten more calls.
+            albums = o.optJSONObject("albums")?.optJSONArray("items").objects().map(::parseAlbum).let { albums ->
+                if (edition == Edition.Both) albums else albums.distinctBy { Triple(it.name.trim().lowercase(), it.releaseDate, it.total) }
+            },
             artists = o.optJSONObject("artists")?.optJSONArray("items").objects().map(::parseArtist),
             playlists = o.optJSONObject("playlists")?.optJSONArray("items").objects().map(::parsePlaylist),
         )
     }
 
     suspend fun songs(collection: Collection): List<Song> = when (collection.kind) {
-        Collection.Kind.Playlist -> playlistSongs(collection.id)
+        Collection.Kind.Playlist, Collection.Kind.Liked -> allSongs(collection)
         Collection.Kind.Album -> albumSongs(collection.id)
-        Collection.Kind.Liked -> likedSongs()
         Collection.Kind.Artist -> artistTopSongs(collection.id)
         Collection.Kind.Profile -> emptyList()
         Collection.Kind.Show -> showEpisodes(collection)

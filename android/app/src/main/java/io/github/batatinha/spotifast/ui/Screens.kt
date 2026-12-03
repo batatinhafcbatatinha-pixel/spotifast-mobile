@@ -1,6 +1,16 @@
 package io.github.batatinha.spotifast.ui
 
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.HeartBroken
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.activity.compose.BackHandler
@@ -182,7 +192,7 @@ fun SpotifastRoot(vm: AppViewModel) {
             vm.showNowPlaying -> NowPlayingScreen(vm)
             else -> MainScreen(vm, snackbar)
         }
-        vm.busy?.let { BusyOverlay(it, onCancel = vm::cancelLogin) }
+        vm.busy?.let { BusyOverlay(it, onCancel = vm::cancelBusy) }
         if (!vm.status.webSignedIn || vm.showNowPlaying) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
         }
@@ -410,7 +420,17 @@ private fun LibraryScreen(vm: AppViewModel) {
             title = { Text(stringResource(R.string.your_library), fontWeight = FontWeight.Bold) },
             actions = {
                 IconButton(onClick = vm::openProfile) {
-                    Icon(Icons.Default.AccountCircle, stringResource(R.string.your_profile))
+                    val picture = vm.userImage
+                    if (picture != null) {
+                        AsyncImage(
+                            picture,
+                            stringResource(R.string.your_profile),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(30.dp).clip(CircleShape),
+                        )
+                    } else {
+                        Icon(Icons.Default.AccountCircle, stringResource(R.string.your_profile))
+                    }
                 }
                 IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, stringResource(R.string.new_playlist)) }
                 IconButton(onClick = {
@@ -457,6 +477,7 @@ private fun LibraryScreen(vm: AppViewModel) {
                     CheckItem(R.string.private_listening, vm.privateListening) { menu = false; vm.choosePrivateListening(it) }
                     CheckItem(R.string.hide_talk, vm.hideTalk) { menu = false; vm.chooseHideTalk(it) }
                     CheckItem(R.string.skip_explicit, vm.skipExplicit) { menu = false; vm.chooseSkipExplicit(it) }
+                    CheckItem(R.string.only_explicit_edition, vm.onlyExplicitEdition) { menu = false; vm.chooseOnlyExplicitEdition(it) }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.import_playlist)) },
                         onClick = { menu = false; importFile.launch(arrayOf("*/*")) },
@@ -491,6 +512,7 @@ private fun LibraryScreen(vm: AppViewModel) {
                 active = owner != LibraryShow.All,
                 options = owners.map { stringResource(it.label) },
                 selected = owners.indexOf(owner),
+                footer = { CheckItem(R.string.special_playlists, vm.showSpecial) { vm.chooseShowSpecial(it) } },
             ) { vm.libraryShow = owners[it] }
             listOf(LibraryShow.Playlists, LibraryShow.Albums, LibraryShow.Podcasts)
                 .filter { !(vm.hideTalk && it == LibraryShow.Podcasts) }
@@ -522,8 +544,10 @@ private fun LibraryScreen(vm: AppViewModel) {
                 item { PlaybackSetupCard(vm) }
             }
             if (showLiked) item { CollectionRow(vm.liked) { vm.open(vm.liked) } }
-            if (showLiked) item { CollectionRow(vm.local) { openLocal() } }
-            if (showLiked && vm.libraryText.isBlank()) {
+            // The lists the app makes on the phone, which the Tudo select can hide.
+            val showSpecial = showLiked && vm.showSpecial
+            if (showSpecial) item { CollectionRow(vm.local) { openLocal() } }
+            if (showSpecial && vm.libraryText.isBlank()) {
                 listOf(vm.smartPage, vm.releasesFeed, vm.orphans, vm.history).forEach { page ->
                     item(key = page.uri) { CollectionRow(page) { vm.open(page) } }
                 }
@@ -576,32 +600,96 @@ internal fun SectionTitle(text: String) {
     )
 }
 
+/** A drawn cover: two colours and an icon, for the lists the app makes. */
+internal class CoverArt(val from: Color, val to: Color, val icon: ImageVector)
+
+private val likedArt = CoverArt(Color(0xFF4A2BD8), Color(0xFF9AC7C2), Icons.Default.Favorite)
+
+/** The drawn cover of Liked Songs and the lists made on the phone; none for the rest. */
+internal fun Collection.coverArt(): CoverArt? = when {
+    kind == Collection.Kind.Liked -> likedArt
+    kind == Collection.Kind.Local -> CoverArt(Color(0xFF0F7B6C), Color(0xFF7FD1AE), Icons.Default.PhoneAndroid)
+    kind != Collection.Kind.Virtual -> null
+    id == "history" -> CoverArt(Color(0xFF1E3A8A), Color(0xFF60A5FA), Icons.Default.History)
+    id == "orphans" -> CoverArt(Color(0xFF9D174D), Color(0xFFF9A8D4), Icons.Default.HeartBroken)
+    id == "releases" -> CoverArt(Color(0xFFB45309), Color(0xFFFCD34D), Icons.Default.NewReleases)
+    id == "smart" -> CoverArt(Color(0xFF6D28D9), Color(0xFFC4B5FD), Icons.Default.AutoAwesome)
+    else -> null
+}
+
 @Composable
-internal fun Cover(url: String?, size: Dp, round: Boolean = false, liked: Boolean = false) {
+internal fun Cover(
+    url: String?,
+    size: Dp,
+    round: Boolean = false,
+    liked: Boolean = false,
+    art: CoverArt? = if (liked) likedArt else null,
+    seed: String? = null,
+) {
     val shape = if (round) CircleShape else RoundedCornerShape(6.dp)
+    // A song with no picture of its own (most files on the phone) gets
+    // colours and a letter from its album, the same for the whole album.
+    val ownFile = url == null || url.startsWith("content:")
+    val drawn = art ?: seed?.takeIf { ownFile && it.isNotBlank() }?.let(::seededArt)
     Box(
         Modifier
             .size(size)
             .clip(shape)
             .background(
-                if (liked) {
-                    Brush.linearGradient(listOf(Color(0xFF4A2BD8), Color(0xFF9AC7C2)))
+                if (drawn != null) {
+                    Brush.linearGradient(listOf(drawn.from, drawn.to), start = Offset.Zero, end = Offset.Infinite)
                 } else {
                     Brush.linearGradient(listOf(Surface, Surface))
                 },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (url != null) {
-            AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            Icon(
-                if (liked) Icons.Default.Favorite else Icons.Default.MusicNote,
-                null,
-                tint = if (liked) Color.White else Muted,
-            )
+        when {
+            art != null && url == null -> {
+                // The icon twice: large, tilted and faint in a corner for
+                // depth, and sharp in the middle on a soft disc.
+                Icon(
+                    art.icon,
+                    null,
+                    tint = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .size(size * 0.7f)
+                        .align(Alignment.BottomEnd)
+                        .offset(x = size * 0.12f, y = size * 0.12f)
+                        .rotate(-18f),
+                )
+                Box(
+                    Modifier.size(size * 0.56f).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(art.icon, null, tint = Color.White, modifier = Modifier.size(size * 0.34f))
+                }
+            }
+            drawn != null && art == null -> {
+                val letter = seed!!.trim().first { it.isLetterOrDigit() || !it.isWhitespace() }.uppercase()
+                Text(
+                    letter,
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = with(LocalDensity.current) { (size * 0.46f).toSp() },
+                )
+            }
+            url == null -> Icon(Icons.Default.MusicNote, null, tint = Muted, modifier = Modifier.size(size * 0.45f))
         }
+        // Over the drawn cover: a file's own picture hides it once loaded,
+        // and leaves it showing when there is none.
+        if (url != null) AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
+}
+
+/** Two colours picked from [seed], so one album always gets the same. */
+private fun seededArt(seed: String): CoverArt {
+    val hue = ((seed.trim().lowercase().hashCode() % 360) + 360) % 360f
+    return CoverArt(
+        Color.hsv(hue, 0.55f, 0.45f),
+        Color.hsv((hue + 40f) % 360f, 0.45f, 0.75f),
+        Icons.Default.MusicNote,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -624,7 +712,7 @@ internal fun CollectionRow(
             collection.imageUrl,
             56.dp,
             round = collection.kind == Collection.Kind.Artist,
-            liked = collection.kind == Collection.Kind.Liked,
+            art = collection.coverArt(),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -713,7 +801,7 @@ internal fun SongRow(
             .padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(song.imageUrl, 48.dp)
+        Cover(song.imageUrl, 48.dp, seed = song.album.ifBlank { song.name })
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1019,7 +1107,7 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                             collection.imageUrl,
                             180.dp,
                             round = collection.kind == Collection.Kind.Artist,
-                            liked = collection.kind == Collection.Kind.Liked,
+                            art = collection.coverArt(),
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -1395,7 +1483,7 @@ private fun MiniPlayer(vm: AppViewModel) {
             .clickable { vm.showNowPlaying = true },
     ) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(track.artUrl, 40.dp)
+            Cover(track.artUrl, 40.dp, seed = track.album.ifBlank { track.title })
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)

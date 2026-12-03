@@ -42,9 +42,12 @@ phone.
 | Memory | **about 120 MB** in use, library open | about 470 MB, in the background |
 | Cold start | **0.14 – 0.25 s** to the library | not measured |
 
-- **No growing cache.** Songs stream and covers stay in memory, so the app's
-  storage does not grow as you listen. Temporary files are cleared every
-  time it starts.
+- **A small, capped cache.** Songs stream and covers stay in memory, so the
+  app's storage does not grow as you listen. What it keeps is capped: Spotify's
+  answers (at most 25 MB) and the song lists of the playlists you open,
+  compact and by playlist version (at most 10 MB; about 0.8 MB for a playlist
+  of 7,870 songs). Opening a playlist that has not changed asks Spotify
+  nothing, so heavy use stays well inside Spotify's rate limits.
 - **Native all the way down.** Playback is
   [librespot](https://github.com/librespot-org/librespot) in Rust, the
   interface is Jetpack Compose; there is no web view.

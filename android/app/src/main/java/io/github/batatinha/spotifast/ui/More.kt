@@ -36,6 +36,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -194,7 +195,14 @@ fun FolderScreen(vm: AppViewModel, opened: Collection) {
  * option chosen now, and [active] marks the chip as narrowing the list.
  */
 @Composable
-fun SelectChip(label: String, active: Boolean, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+fun SelectChip(
+    label: String,
+    active: Boolean,
+    options: List<String>,
+    selected: Int,
+    footer: (@Composable () -> Unit)? = null,
+    onSelect: (Int) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(
@@ -210,6 +218,10 @@ fun SelectChip(label: String, active: Boolean, options: List<String>, selected: 
                     trailingIcon = if (i == selected) ({ Icon(Icons.Default.Check, null) }) else null,
                     onClick = { open = false; onSelect(i) },
                 )
+            }
+            if (footer != null) {
+                HorizontalDivider()
+                footer()
             }
         }
     }
@@ -356,7 +368,7 @@ fun AmbientScreen(vm: AppViewModel, onClose: () -> Unit) {
                 alpha = 0.55f,
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Cover(track?.artUrl, 300.dp)
+                Cover(track?.artUrl, 300.dp, seed = track?.let { it.album.ifBlank { it.title } })
                 Spacer(Modifier.height(24.dp))
                 Text(track?.title.orEmpty(), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(track?.artists.orEmpty(), color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)

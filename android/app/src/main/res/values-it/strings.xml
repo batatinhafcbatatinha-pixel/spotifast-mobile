@@ -278,7 +278,7 @@
     <string name="song_title">Titolo</string>
     <string name="song_album">Album</string>
     <string name="local_no_queue">La coda di Spotify accetta solo brani di Spotify.</string>
-    <string name="local_edit_note">Cambia solo come appare il brano in Spotifast; il file resta com\'è.</string>
+    <string name="local_edit_note">Viene salvato anche nel file, così le altre app musicali lo mostrano. Android chiede prima il permesso.</string>
     <string name="cover_chosen">Copertina scelta</string>
 
     <!-- Tools -->
@@ -425,4 +425,11 @@
     <string name="up_to_date">Spotifast %s è la versione più recente.</string>
     <string name="allow_installing">Consenti a Spotifast di installare app, poi tocca di nuovo Aggiorna.</string>
     <string name="update_failed">L\'aggiornamento non è stato installato. %s</string>
+    <string name="only_explicit_edition">Solo l\'esplicita se ci sono entrambe</string>
+    <string name="special_playlists">Playlist speciali</string>
+    <string name="rate_limited">Spotify sta rifiutando questa richiesta. Riprova tra un po\'.</string>
+    <string name="rate_limited_until">Spotify sta rifiutando questa richiesta fino alle %1$s. Riprova dopo.</string>
+    <string name="import_waiting">Brani di «%1$s» trovati. Spotify non permette di creare playlist fino alle %2$s: verrà creata da sola a quell\'ora.</string>
+    <string name="saved_in_file">Salvato nel file del brano.</string>
+    <string name="file_not_saved">Visibile in Spotifast, ma non salvato nel file: %1$s</string>
 </resources>

@@ -280,14 +280,22 @@ impl Core {
         if answer.is_err() && method == "GET" {
             let plain = path.split('?').next().unwrap_or("");
             let segments: Vec<&str> = plain.trim_start_matches('/').split('/').collect();
+            // A playlist's later pages never come here: the session answers
+            // with every song in the first, which says there is no next.
+            let first_page = !path.contains("offset=") || path.contains("offset=0");
             let read = match segments.as_slice() {
                 ["albums", id] => Some(("album", *id)),
                 ["artists", id] => Some(("artist", *id)),
+                ["playlists", id, "items"] if first_page => Some(("playlist", *id)),
                 _ => None,
             };
             if let Some((kind, id)) = read
                 && let Ok(found) = self.session_metadata(kind, id)
             {
+                // Kept like a Web API answer, so the next look is instant
+                // and the session is not asked again for a while.
+                let url = format!("{API_BASE}{path}");
+                self.api_cache.put(plain, &url, &found);
                 return Ok(found);
             }
         }
@@ -300,6 +308,7 @@ impl Core {
             let engine = engine.ok_or_else(|| anyhow!("Playback is not connected."))?;
             match kind {
                 "album" => engine.album(id).await,
+                "playlist" => engine.playlist_items(id).await,
                 _ => engine.artist(id).await,
             }
         })
@@ -315,7 +324,7 @@ impl Core {
         })
     }
 
-    /// A read over the playback session: `lyrics` or `radio` of `uri`.
+    /// A read over the playback session: `lyrics`, `radio`, `credits` or `cover` of `uri`.
     pub fn session_read(&self, what: &str, uri: &str) -> Result<String> {
         self.rt.block_on(async {
             let engine = self.engine.lock().await.clone();
@@ -324,6 +333,7 @@ impl Core {
                 "lyrics" => engine.lyrics(uri).await,
                 "radio" => engine.radio(uri).await,
                 "credits" => engine.credits(uri).await,
+                "cover" => engine.playlist_cover(uri).await,
                 _ => Err(anyhow!("unknown session read {what}")),
             }
         })
@@ -389,9 +399,9 @@ impl Core {
     /// Drops the kept answers of the scopes of [`paths`], for a refresh the user asked for.
     pub fn forget(&self, paths: &[&str]) {
         let scopes: Vec<String> = paths.iter().map(|path| api_cache::scope(path.split('?').next().unwrap_or(""))).collect();
+        // The limits stay: a Retry-After is Spotify's, and asking again
+        // before it ends only gets another 429 (and may make it longer).
         self.api_cache.forget(&scopes);
-        self.limited.lock().unwrap().clear();
-        self.save_limits();
     }
 
     fn save_limits(&self) {
@@ -412,11 +422,14 @@ impl Core {
         let method = reqwest::Method::from_bytes(method.as_bytes())?;
         // The path without its query, so the log names the endpoint only.
         let endpoint = url.trim_start_matches(API_BASE).split('?').next().unwrap_or("").to_string();
-        let key = format!("{method} {endpoint}");
+        // Spotify refuses a kind of call (every playlist's songs, say), not
+        // one URL: the limit is kept for the endpoint with its ids left out.
+        let key = format!("{method} {}", endpoint_pattern(&endpoint));
         {
             let limited = self.limited.lock().unwrap();
-            if limited.get(&key).is_some_and(|until| *until > unix_now()) {
-                bail!("Spotify: Too many requests");
+            // "(until …)" carries the Unix time it ends, for the app to say when.
+            if let Some(until) = limited.get(&key).filter(|until| **until > unix_now()) {
+                bail!("Spotify: Too many requests (until {until})");
             }
         }
         self.rt.block_on(async {
@@ -425,6 +438,8 @@ impl Core {
             loop {
                 attempt += 1;
                 self.pacer.wait().await;
+                // One line per call that reaches Spotify, to count them.
+                log::info!("Web API {method} {}", url.trim_start_matches(API_BASE));
                 let token = self.access_token(false).await?;
                 let mut request = self
                     .http
@@ -466,8 +481,10 @@ impl Core {
                         continue;
                     }
                     if let Some(wait) = asked.filter(|wait| *wait > 10) {
-                        self.limited.lock().unwrap().insert(key.clone(), unix_now() + wait);
+                        let until = unix_now() + wait;
+                        self.limited.lock().unwrap().insert(key.clone(), until);
                         self.save_limits();
+                        bail!("Spotify: Too many requests (until {until})");
                     }
                 }
                 let text = response.text().await.unwrap_or_default();
@@ -554,6 +571,16 @@ impl Core {
 
 const LIMITS_FILE: &str = "api-limits.json";
 
+/// An endpoint with its Spotify ids (22 letters and digits) as `{id}`:
+/// `/playlists/0h08oOyjeHO7vyWSxXepk5/items` is `/playlists/{id}/items`.
+fn endpoint_pattern(endpoint: &str) -> String {
+    endpoint
+        .split('/')
+        .map(|part| if part.len() == 22 && part.chars().all(|c| c.is_ascii_alphanumeric()) { "{id}" } else { part })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -567,7 +594,16 @@ fn load_limits(data_dir: &Path) -> std::collections::HashMap<String, u64> {
         .unwrap_or_default()
         .into_iter()
         .filter(|(_, until)| *until > now)
-        .collect()
+        // Limits kept by an older version name one id each.
+        .map(|(key, until)| match key.split_once(' ') {
+            Some((method, endpoint)) => (format!("{method} {}", endpoint_pattern(endpoint)), until),
+            None => (key, until),
+        })
+        .fold(std::collections::HashMap::new(), |mut limits, (key, until)| {
+            let kept: &mut u64 = limits.entry(key).or_insert(0);
+            *kept = (*kept).max(until);
+            limits
+        })
 }
 
 pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
@@ -578,4 +614,14 @@ pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> Result<()> {
     std::fs::write(&temporary, contents)?;
     std::fs::rename(&temporary, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    #[test]
+    fn a_limit_covers_every_id() {
+        assert_eq!(super::endpoint_pattern("/playlists/0h08oOyjeHO7vyWSxXepk5/items"), "/playlists/{id}/items");
+        assert_eq!(super::endpoint_pattern("/me/playlists"), "/me/playlists");
+        assert_eq!(super::endpoint_pattern("/search"), "/search");
+    }
 }

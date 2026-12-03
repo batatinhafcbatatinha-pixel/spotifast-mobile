@@ -307,7 +307,7 @@
     <string name="song_title">Title</string>
     <string name="song_album">Album</string>
     <string name="local_no_queue">Spotify\'s queue takes only Spotify songs.</string>
-    <string name="local_edit_note">This changes how the song shows in Spotifast; the file stays as it is.</string>
+    <string name="local_edit_note">Saved in the file too, so other music apps on the phone show it. Android asks first.</string>
     <string name="cover_chosen">Cover chosen</string>
 
     <!-- Tools -->
@@ -454,4 +454,11 @@
     <string name="up_to_date">Spotifast %s is the latest version.</string>
     <string name="allow_installing">Allow Spotifast to install apps, then tap Update again.</string>
     <string name="update_failed">The update was not installed. %s</string>
+    <string name="only_explicit_edition">Only explicit when both exist</string>
+    <string name="special_playlists">Special playlists</string>
+    <string name="rate_limited">Spotify is refusing this for now. Try again in a while.</string>
+    <string name="rate_limited_until">Spotify is refusing this until %1$s. Try again then.</string>
+    <string name="import_waiting">Found the songs for \u201c%1$s\u201d. Spotify won\'t let apps make playlists until %2$s: it will be made then, on its own.</string>
+    <string name="saved_in_file">Saved in the song\'s file.</string>
+    <string name="file_not_saved">Shown in Spotifast, but not saved in the file: %1$s</string>
 </resources>

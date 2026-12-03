@@ -19,6 +19,9 @@ use std::time::{Duration, SystemTime};
 /// under 50 MB with room to spare.
 pub const MAX_BYTES: u64 = 25 * 1024 * 1024;
 
+/// Marks a cache written by this version; see [`ApiCache::new`].
+const FORMAT_MARKER: &str = "format-2";
+
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
@@ -43,6 +46,10 @@ pub fn lifetime(endpoint: &str) -> Option<Duration> {
     let secs = if endpoint == "/me/player/recently-played" {
         MINUTE
     } else if endpoint.starts_with("/me/player") {
+        return None;
+    } else if endpoint == "/me/tracks" || (endpoint.starts_with("/playlists/") && endpoint.ends_with("/items")) {
+        // The app keeps these songs itself, compact and by playlist version
+        // (SongStore): the raw pages were 18 MB for one playlist of 7870.
         return None;
     } else if endpoint == "/me" {
         DAY
@@ -88,6 +95,15 @@ fn hash(text: &str) -> u64 {
 
 impl ApiCache {
     pub fn new(dir: PathBuf) -> Self {
+        // Answers kept by an older version may include songs pages, no
+        // longer kept here (the app keeps those itself): start again once.
+        let marker = dir.join(FORMAT_MARKER);
+        if dir.exists() && !marker.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(&marker, b"");
+        }
         Self { dir }
     }
 
@@ -122,14 +138,21 @@ impl ApiCache {
         self.trim();
     }
 
-    /// Drops every answer in the scopes of [`endpoints`].
+    /// Makes every answer in [`scopes`] stale: the next look asks Spotify,
+    /// but the old answer is still there to show if Spotify cannot answer.
     pub fn forget(&self, scopes: &[String]) {
         let prefixes: Vec<String> = scopes.iter().map(|s| format!("{:016x}-", hash(s))).collect();
         for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if prefixes.iter().any(|prefix| name.starts_with(prefix.as_str())) {
-                let _ = std::fs::remove_file(entry.path());
+                let stale = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(entry.path())
+                    .and_then(|file| file.set_modified(SystemTime::UNIX_EPOCH));
+                if stale.is_err() {
+                    let _ = std::fs::remove_file(entry.path());
+                }
             }
         }
     }
@@ -144,6 +167,7 @@ impl ApiCache {
             .into_iter()
             .flatten()
             .flatten()
+            .filter(|entry| entry.file_name() != FORMAT_MARKER)
             .filter_map(|entry| {
                 let meta = entry.metadata().ok()?;
                 Some((meta.modified().ok()?, meta.len(), entry.path()))
@@ -200,8 +224,11 @@ mod tests {
         cache.put("/playlists/p", "u2", "{\"b\":2}");
         assert_eq!(cache.get("/me/tracks", "u1").unwrap().0, "{\"a\":1}");
         cache.forget(&touched("/me/library"));
-        assert!(cache.get("/me/tracks", "u1").is_none());
-        assert!(cache.get("/playlists/p", "u2").is_some());
+        // Forgotten is stale, not gone: still there for when Spotify cannot answer.
+        let (text, age) = cache.get("/me/tracks", "u1").unwrap();
+        assert_eq!(text, "{\"a\":1}");
+        assert!(age > Duration::from_secs(365 * 24 * 3600));
+        assert!(cache.get("/playlists/p", "u2").unwrap().1 < Duration::from_secs(60));
         cache.clear();
         assert!(cache.get("/playlists/p", "u2").is_none());
         let _ = std::fs::remove_dir_all(dir);

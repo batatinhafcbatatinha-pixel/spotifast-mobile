@@ -104,6 +104,8 @@ dependencies {
     implementation("androidx.media3:media3-common:1.7.1")
     implementation("androidx.browser:browser:1.8.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Writes title, artist, album and cover into songs stored on the phone.
+    implementation("net.jthink:jaudiotagger:3.0.1")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")

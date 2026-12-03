@@ -35,6 +35,51 @@ data class LocalEdit(
 
 /** The music stored on the phone, as Android's media store lists it. */
 object LocalMusic {
+    /**
+     * Writes [title], [artist], [album] and the cover [jpeg] into the song's
+     * file, so every music app on the phone shows them; a null or blank one
+     * is left as the file has it. Needs Android's leave to change the file
+     * (MediaStore.createWriteRequest) when Spotifast did not make it.
+     */
+    fun writeTags(context: Context, song: Song, title: String?, artist: String?, album: String?, jpeg: ByteArray?) {
+        val resolver = context.contentResolver
+        val uri = contentUri(song)
+        val name = resolver.query(uri, arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?: error("song not found")
+        // jaudiotagger reads the format from the name and wants a real file:
+        // it works on a copy, which then replaces the song's bytes.
+        val dir = java.io.File(context.cacheDir, "tag-edit").apply { deleteRecursively(); mkdirs() }
+        val copy = java.io.File(dir, "song." + name.substringAfterLast('.', "mp3").lowercase())
+        try {
+            resolver.openInputStream(uri)!!.use { input -> copy.outputStream().use { input.copyTo(it) } }
+            org.jaudiotagger.tag.TagOptionSingleton.getInstance().isAndroid = true
+            val audio = org.jaudiotagger.audio.AudioFileIO.read(copy)
+            val tag = audio.tagOrCreateAndSetDefault
+            title?.takeIf { it.isNotBlank() }?.let { tag.setField(org.jaudiotagger.tag.FieldKey.TITLE, it.trim()) }
+            artist?.takeIf { it.isNotBlank() }?.let { tag.setField(org.jaudiotagger.tag.FieldKey.ARTIST, it.trim()) }
+            album?.takeIf { it.isNotBlank() }?.let { tag.setField(org.jaudiotagger.tag.FieldKey.ALBUM, it.trim()) }
+            if (jpeg != null) {
+                tag.deleteArtworkField()
+                tag.setField(
+                    org.jaudiotagger.tag.images.ArtworkFactory.getNew().apply {
+                        binaryData = jpeg
+                        mimeType = "image/jpeg"
+                        pictureType = org.jaudiotagger.tag.reference.PictureTypes.DEFAULT_ID
+                    },
+                )
+            }
+            audio.commit()
+            resolver.openOutputStream(uri, "wt")!!.use { out -> copy.inputStream().use { it.copyTo(out) } }
+        } finally {
+            dir.deleteRecursively()
+        }
+        // Android reads the new tags (and album art) again from the file.
+        resolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            ?.let { android.media.MediaScannerConnection.scanFile(context, arrayOf(it), null, null) }
+    }
+
     fun read(context: Context, edits: Map<String, LocalEdit>): List<Song> {
         val columns = arrayOf(
             MediaStore.Audio.Media._ID,

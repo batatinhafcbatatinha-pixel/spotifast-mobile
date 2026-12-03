@@ -17,6 +17,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -231,6 +232,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var userId by mutableStateOf<String?>(null)
     private var userName by mutableStateOf<String?>(null)
 
+    /** The account's picture, for the profile button; null when it has none. */
+    var userImage by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Covers worked out for playlists Spotify listed without one, by URI:
+     * the session's library list carries no pictures, and the Web API's
+     * (which does) can be refused for hours. Kept on the phone.
+     */
+    private val drawnCovers: MutableMap<String, String> =
+        runCatching { JSONObject(prefs.getString("drawn_covers", null) ?: "{}") }.getOrNull()
+            ?.let { saved -> saved.keys().asSequence().associateWith { saved.getString(it) }.toMutableMap() }
+            ?: mutableMapOf()
+
     /** The signed-in account's ID, once the library has loaded. */
     val me: String? get() = userId
 
@@ -251,6 +266,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val deviceName = "Spotifast (${Build.MODEL})"
 
     init {
+        SongStore.dir = java.io.File(getApplication<Application>().cacheDir, "songs")
         viewModelScope.launch {
             refreshStatus()
             if (status.webSignedIn) {
@@ -282,8 +298,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun failed(e: Throwable) {
         val message = e.message ?: e.toString()
         // Cancelling is the user's own choice, not an error to report.
-        if (message != "sign-in cancelled") error = message
+        if (message != "sign-in cancelled") error = readable(message)
     }
+
+    /** Spotify's refusals in the phone's language, with the time they end when known. */
+    private fun readable(message: String): String {
+        if (!message.contains("Too many requests")) return message
+        val until = limitedUntil(message) ?: return text(R.string.rate_limited)
+        return text(R.string.rate_limited_until, clock(until))
+    }
+
+    private fun clock(unixSeconds: Long): String =
+        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(unixSeconds * 1000))
 
     // ----- Updates from the app's GitHub releases -----
 
@@ -404,11 +430,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Native.cancelLogin()
     }
 
+    /** The work the busy screen is waiting on, for its Cancel. */
+    private var busyJob: Job? = null
+
+    /** The busy screen's Cancel: stops a sign-in, or the work it shows, at its next step. */
+    fun cancelBusy() {
+        cancelLogin()
+        busyJob?.cancel()
+        busyJob = null
+        busy = null
+    }
+
     fun signOut() = viewModelScope.launch {
         io { Native.signOut() }
         // What was listened to is the account's; it goes with it.
         PlayLog.clear()
         stats.clear()
+        SongStore.clear()
         playlists = emptyList()
         albums = emptyList()
         shows = emptyList()
@@ -435,6 +473,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         part { Spotify.me() }?.let { profile ->
             userId = profile.optString("id")
             userName = profile.optStringOrNull("display_name")
+            userImage = profile.optJSONArray("images").imageUrl()
+            prefs.edit().putString("me_image", userImage).apply()
         }
         // The rootlist holds playlists shared by invitation, which the
         // Web API's list leaves out; it needs the playback session.
@@ -455,9 +495,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The rootlist lists the playlists too, so the Web API's refusal
         // (often a long 429 on /me/playlists alone) is only news without it.
         if (webProblem != null && rootlist.isNullOrEmpty() && problem == null) problem = webProblem
+        playlists = withDrawnCovers(playlists)
         part { Spotify.savedAlbums() }?.let { albums = it }
         runCatching { Spotify.savedShows() }.getOrNull()?.let { shows = it }
         saveLibrary()
+        drawMissingCovers()
+        makePendingImports()
         loadPlayed()
         loadHome()
         if (problem == null) refreshSmartPlaylists(onlyStale = true)
@@ -471,12 +514,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadLibrary()
     }
 
+    // ----- Covers for playlists listed without one -----
+
+    private fun withDrawnCovers(list: List<Collection>): List<Collection> =
+        list.map { if (it.imageUrl == null) drawnCovers[it.uri]?.takeIf(String::isNotEmpty)?.let { url -> it.copy(imageUrl = url) } ?: it else it }
+
+    private var drawingCovers = false
+
+    /**
+     * Asks the playback session, one playlist at a time, for the covers of
+     * the playlists still without one, and keeps them; each is asked once.
+     */
+    private fun drawMissingCovers() {
+        if (drawingCovers || !status.playbackSignedIn) return
+        val missing = playlists.filter { it.kind == Collection.Kind.Playlist && it.imageUrl == null && it.uri !in drawnCovers }
+        if (missing.isEmpty()) return
+        drawingCovers = true
+        viewModelScope.launch {
+            try {
+                missing.forEachIndexed { i, playlist ->
+                    val url = runCatching { Spotify.session("cover", playlist.uri).optStringOrNull("url") }.getOrNull()
+                    // An empty playlist is remembered too, so it is not asked every launch.
+                    drawnCovers[playlist.uri] = url ?: ""
+                    if (url != null) playlists = playlists.map { if (it.uri == playlist.uri && it.imageUrl == null) it.copy(imageUrl = url) else it }
+                    if (i % 10 == 9 || i == missing.lastIndex) {
+                        prefs.edit().putString("drawn_covers", JSONObject(drawnCovers as Map<*, *>).toString()).apply()
+                    }
+                }
+                saveLibrary()
+            } finally {
+                drawingCovers = false
+            }
+        }
+    }
+
     /** The library as last loaded, so a launch Spotify refuses still shows it. */
     private fun restoreLibrary() {
         val saved = runCatching { JSONObject(prefs.getString("library", null) ?: return) }.getOrNull() ?: return
         fun list(key: String) = saved.optJSONArray(key).objects().mapNotNull(::collectionFromJson)
         userId = saved.optStringOrNull("me")
-        playlists = list("playlists")
+        userImage = prefs.getString("me_image", null)
+        playlists = withDrawnCovers(list("playlists"))
         albums = list("albums")
         shows = list("shows")
     }
@@ -898,6 +976,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val out = JSONArray()
             all.forEachIndexed { i, playlist ->
                 busy = text(R.string.exporting, i + 1, all.size)
+                busyJob = coroutineContext[Job]
+                ensureActive()
                 val list = songs[playlist.uri] ?: runCatching { Spotify.songs(playlist) }.getOrDefault(emptyList())
                 out.put(
                     JSONObject()
@@ -990,6 +1070,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         localEdits = localEdits + (song.uri to LocalEdit(title.trim().ifEmpty { null }, artist.trim().ifEmpty { null }, album.trim().ifEmpty { null }, image))
         prefs.edit().putString("local_edits", JSONObject(localEdits.mapValues { it.value.toJson() }).toString()).apply()
         loadLocal()
+    }
+
+    /**
+     * Writes the listener's changes into the song's file too, once Android
+     * allowed it, so other music apps on the phone show them.
+     */
+    fun writeLocalFile(song: Song, title: String, artist: String, album: String, picture: android.net.Uri?) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        try {
+            io {
+                val jpeg = picture?.let { coverJpeg(app, it) }
+                LocalMusic.writeTags(app, song, title, artist, album, jpeg)
+            }
+            notice = Notice(text(R.string.saved_in_file))
+            // The media store takes a moment to read the file again.
+            delay(1_500)
+            loadLocal()
+        } catch (e: Exception) {
+            error = text(R.string.file_not_saved, e.message ?: e.toString())
+        }
     }
 
     /** Plays songs stored on the phone from [index], with Android's own player. */
@@ -1199,18 +1299,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val uris = mutableListOf<String>()
             tracks.forEachIndexed { i, track ->
                 busy = text(R.string.importing, i + 1, tracks.size)
+                busyJob = coroutineContext[Job]
+                ensureActive()
                 runCatching { Spotify.findTrack(track.title, track.artist) }.getOrNull()?.let { uris += it }
             }
             busy = null
             val name = fileName.substringBeforeLast('.').ifBlank { text(R.string.imported_playlist) }
-            createPlaylist(name, "", false, uris.distinct()) {
+            try {
+                open(makePlaylist(name, "", false, uris.distinct()))
                 notice = Notice(text(R.string.imported, uris.size, tracks.size))
-                open(it)
+            } catch (e: Exception) {
+                val until = limitedUntil(e.message ?: "") ?: throw e
+                // The songs were found: only making the playlist waits.
+                pendingImports = pendingImports + PendingImport(name, uris.distinct(), tracks.size)
+                notice = Notice(text(R.string.import_waiting, name, clock(until)))
+                makePendingImports(after = until)
             }
         } catch (e: Exception) {
             failed(e)
         } finally {
             busy = null
+        }
+    }
+
+    /** An imported playlist Spotify would not let the app make yet. */
+    data class PendingImport(val name: String, val uris: List<String>, val read: Int)
+
+    private var pendingImports: List<PendingImport>
+        get() = runCatching {
+            JSONArray(prefs.getString("pending_imports", "[]")).objects().map {
+                PendingImport(it.getString("name"), it.getJSONArray("uris").let { a -> List(a.length(), a::getString) }, it.optInt("read"))
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val json = JSONArray(value.map { JSONObject().put("name", it.name).put("uris", JSONArray(it.uris)).put("read", it.read) })
+            prefs.edit().putString("pending_imports", json.toString()).apply()
+        }
+
+    private var makingPending = false
+
+    /**
+     * Makes the imported playlists that are waiting, once Spotify allows
+     * it: at [after] (a Unix time) when known, otherwise now.
+     */
+    private fun makePendingImports(after: Long? = null) {
+        if (makingPending || pendingImports.isEmpty()) return
+        makingPending = true
+        viewModelScope.launch {
+            try {
+                val wait = (after ?: 0L) * 1000 - System.currentTimeMillis()
+                if (wait > 0) delay(wait + 5_000)
+                for (pending in pendingImports) {
+                    try {
+                        makePlaylist(pending.name, "", false, pending.uris)
+                        pendingImports = pendingImports - pending
+                        notice = Notice(text(R.string.imported, pending.uris.size, pending.read))
+                    } catch (e: Exception) {
+                        // Still refused: the next launch or library load tries again.
+                        break
+                    }
+                }
+            } finally {
+                makingPending = false
+            }
         }
     }
 
@@ -1274,6 +1425,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stats.clear()
     }
 
+    /** Shows the lists the app makes (on this phone, smart, releases, orphans, history) in the library. */
+    var showSpecial by mutableStateOf(prefs.getBoolean("show_special", false))
+        private set
+
+    fun chooseShowSpecial(on: Boolean) {
+        showSpecial = on
+        prefs.edit().putBoolean("show_special", on).apply()
+    }
+
     /** Skips songs marked explicit, from whatever starts them. */
     var skipExplicit by mutableStateOf(prefs.getBoolean("skip_explicit", false))
         private set
@@ -1281,6 +1441,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseSkipExplicit(on: Boolean) {
         skipExplicit = on
         prefs.edit().putBoolean("skip_explicit", on).apply()
+        applyEdition()
+    }
+
+    /** Of a record or song Spotify has both explicit and clean, shows only the explicit one. */
+    var onlyExplicitEdition by mutableStateOf(prefs.getBoolean("only_explicit_edition", false))
+        private set
+
+    fun chooseOnlyExplicitEdition(on: Boolean) {
+        onlyExplicitEdition = on
+        prefs.edit().putBoolean("only_explicit_edition", on).apply()
+        applyEdition()
+    }
+
+    init {
+        applyEdition()
+    }
+
+    /** Tells [Spotify] which edition to keep, and forgets lists made with the other choice. */
+    private fun applyEdition() {
+        val edition = when {
+            skipExplicit -> Edition.Clean
+            onlyExplicitEdition -> Edition.Explicit
+            else -> Edition.Both
+        }
+        if (edition == Spotify.edition) return
+        Spotify.edition = edition
+        releases.clear()
+        results = SearchResults()
     }
 
     /** Private listening: plays are not written to this phone's history while on. */
@@ -1434,6 +1622,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             chosen.forEachIndexed { i, collection ->
                 busy = text(R.string.gathering_songs, i + 1, chosen.size)
+                busyJob = coroutineContext[Job]
+                ensureActive()
                 all += songs[collection.uri] ?: runCatching { Spotify.songs(collection) }.getOrNull().orEmpty()
             }
         } finally {
@@ -1522,6 +1712,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val uris = mutableListOf<String>()
             releases.sortedBy { it.releaseDate ?: "" }.forEachIndexed { i, release ->
                 busy = text(R.string.gathering_songs, i + 1, releases.size)
+                busyJob = coroutineContext[Job]
+                ensureActive()
                 val tracks = runCatching { Spotify.songs(release) }.getOrNull().orEmpty()
                 // A release the artist only appears on gives just the artist's songs.
                 uris += tracks.filter { release.group != "appears_on" || artist.uri in it.artistUris }.map { it.uri }
@@ -1660,19 +1852,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         then: (Collection) -> Unit = {},
     ) = viewModelScope.launch {
         try {
-            val created = Spotify.createPlaylist(name.trim(), description.trim(), public).copy(
-                ownerId = userId,
-                subtitle = userName ?: userId ?: "",
-                public = public,
-                canEdit = true,
-            )
-            playlists = listOf(created) + playlists.map { it.copy(order = it.order + 1) }
-            songs[created.uri] = emptyList()
-            if (uris.isNotEmpty()) addTo(listOf(created), uris)
-            then(created)
+            then(makePlaylist(name, description, public, uris))
         } catch (e: Exception) {
             failed(e)
         }
+    }
+
+    /** Makes a playlist in the account with [uris] in it, and lists it. */
+    private suspend fun makePlaylist(name: String, description: String, public: Boolean, uris: List<String>): Collection {
+        val created = Spotify.createPlaylist(name.trim(), description.trim(), public).copy(
+            ownerId = userId,
+            subtitle = userName ?: userId ?: "",
+            public = public,
+            canEdit = true,
+        )
+        playlists = listOf(created) + playlists.map { it.copy(order = it.order + 1) }
+        songs[created.uri] = emptyList()
+        if (uris.isNotEmpty()) addTo(listOf(created), uris)
+        return created
     }
 
     /** Renames a playlist, changes its description or makes it public or private. */

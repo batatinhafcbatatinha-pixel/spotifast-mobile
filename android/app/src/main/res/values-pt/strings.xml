@@ -278,7 +278,7 @@
     <string name="song_title">Título</string>
     <string name="song_album">Álbum</string>
     <string name="local_no_queue">A fila do Spotify só aceita músicas do Spotify.</string>
-    <string name="local_edit_note">Isso muda como a música aparece no Spotifast; o arquivo continua igual.</string>
+    <string name="local_edit_note">Também fica gravado no arquivo, então outros apps de música do celular mostram igual. O Android pede permissão antes.</string>
     <string name="cover_chosen">Capa escolhida</string>
 
     <!-- Tools -->
@@ -425,4 +425,11 @@
     <string name="up_to_date">O Spotifast %s é a versão mais recente.</string>
     <string name="allow_installing">Permita que o Spotifast instale apps e toque em Atualizar de novo.</string>
     <string name="update_failed">A atualização não foi instalada. %s</string>
+    <string name="only_explicit_edition">Só a explícita quando há as duas</string>
+    <string name="special_playlists">Playlists especiais</string>
+    <string name="rate_limited">O Spotify está recusando isso por enquanto. Tente de novo daqui a pouco.</string>
+    <string name="rate_limited_until">O Spotify está recusando isso até %1$s. Tente de novo depois.</string>
+    <string name="import_waiting">As músicas de “%1$s” foram encontradas. O Spotify só deixa criar playlists a partir de %2$s: ela vai ser criada sozinha nessa hora.</string>
+    <string name="saved_in_file">Gravado no arquivo da música.</string>
+    <string name="file_not_saved">Aparece no Spotifast, mas não deu para gravar no arquivo: %1$s</string>
 </resources>

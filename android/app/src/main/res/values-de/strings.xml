@@ -275,7 +275,7 @@
     <string name="song_title">Titel</string>
     <string name="song_album">Album</string>
     <string name="local_no_queue">Spotifys Warteschlange nimmt nur Spotify-Songs.</string>
-    <string name="local_edit_note">Das ändert nur, wie der Song in Spotifast erscheint; die Datei bleibt, wie sie ist.</string>
+    <string name="local_edit_note">Wird auch in der Datei gespeichert, damit andere Musik-Apps es zeigen. Android fragt vorher.</string>
     <string name="cover_chosen">Cover gewählt</string>
 
     <!-- Tools -->
@@ -422,4 +422,11 @@
     <string name="up_to_date">Spotifast %s ist die neueste Version.</string>
     <string name="allow_installing">Erlaube Spotifast, Apps zu installieren, und tippe dann erneut auf Aktualisieren.</string>
     <string name="update_failed">Das Update wurde nicht installiert. %s</string>
+    <string name="only_explicit_edition">Nur explizit, wenn es beide gibt</string>
+    <string name="special_playlists">Spezielle Playlists</string>
+    <string name="rate_limited">Spotify lehnt das gerade ab. Versuch es später noch einmal.</string>
+    <string name="rate_limited_until">Spotify lehnt das bis %1$s ab. Versuch es danach noch einmal.</string>
+    <string name="import_waiting">Die Songs für „%1$s“ wurden gefunden. Spotify erlaubt erst ab %2$s neue Playlists: Sie wird dann von selbst erstellt.</string>
+    <string name="saved_in_file">In der Datei des Songs gespeichert.</string>
+    <string name="file_not_saved">In Spotifast geändert, aber nicht in der Datei gespeichert: %1$s</string>
 </resources>

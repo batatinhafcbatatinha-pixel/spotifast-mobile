@@ -278,7 +278,7 @@
     <string name="song_title">Título</string>
     <string name="song_album">Álbum</string>
     <string name="local_no_queue">La cola de Spotify solo acepta canciones de Spotify.</string>
-    <string name="local_edit_note">Esto cambia cómo se ve la canción en Spotifast; el archivo no cambia.</string>
+    <string name="local_edit_note">También se guarda en el archivo, así otras apps de música del teléfono lo muestran. Android pide permiso antes.</string>
     <string name="cover_chosen">Portada elegida</string>
 
     <!-- Tools -->
@@ -425,4 +425,11 @@
     <string name="up_to_date">Spotifast %s es la versión más reciente.</string>
     <string name="allow_installing">Permite que Spotifast instale apps y vuelve a tocar Actualizar.</string>
     <string name="update_failed">No se instaló la actualización. %s</string>
+    <string name="only_explicit_edition">Solo la explícita si hay ambas</string>
+    <string name="special_playlists">Playlists especiales</string>
+    <string name="rate_limited">Spotify está rechazando esto por ahora. Inténtalo en un rato.</string>
+    <string name="rate_limited_until">Spotify está rechazando esto hasta las %1$s. Inténtalo después.</string>
+    <string name="import_waiting">Se encontraron las canciones de «%1$s». Spotify no deja crear playlists hasta las %2$s: se creará sola entonces.</string>
+    <string name="saved_in_file">Guardado en el archivo de la canción.</string>
+    <string name="file_not_saved">Se ve en Spotifast, pero no se pudo guardar en el archivo: %1$s</string>
 </resources>
