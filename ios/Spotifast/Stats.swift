@@ -335,6 +335,14 @@ final class PlayLog {
         save()
     }
 
+    /// Forgets the play of `uri` made at `at` (Unix milliseconds); the
+    /// history shows times to the second, so within a second of it.
+    func remove(_ uri: String, at: Int64) {
+        guard let index = plays.firstIndex(where: { $0.uri == uri && abs($0.at - at) < 1_000 }) else { return }
+        plays.remove(at: index)
+        save()
+    }
+
     private func trimmed(_ plays: [Play], now: Int64) -> [Play] {
         Array(plays.filter { now - $0.at <= Self.keepMs }.prefix(Self.kept))
     }

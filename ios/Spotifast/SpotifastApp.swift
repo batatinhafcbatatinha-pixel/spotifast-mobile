@@ -9,6 +9,8 @@ struct SpotifastApp: App {
         URLCache.shared = URLCache(memoryCapacity: 24 * 1024 * 1024, diskCapacity: 0)
         // The streaming buffers and caches older runs left behind.
         _app = StateObject(wrappedValue: AppModel())
+        // Notifications of the bells, and their checks in the background (Watcher.swift).
+        Watcher.setUp()
     }
 
     var body: some Scene {

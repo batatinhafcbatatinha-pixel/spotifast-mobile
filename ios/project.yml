@@ -22,7 +22,9 @@ targets:
         CFBundleLocalizations: [en, pt, es, fr, de, it]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UIBackgroundModes: [audio]
+        # "fetch" and the identifier let the bells check in the background (Watcher.swift).
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [io.github.batatinha.spotifast.watch]
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

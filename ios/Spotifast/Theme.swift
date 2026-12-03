@@ -49,6 +49,8 @@ enum Appearance: String, CaseIterable, Identifiable {
     case system, dark, light, black, dynamic
     case mocha, latte, dracula, nord, gruvbox, fluent, comfy, throwback
     case eighties, nineties, terminal, cyberpunk, coffee, rose
+    /// A theme the listener imported (CustomTheme.swift); which one is `AppModel.customThemeName`.
+    case custom
 
     var id: String { rawValue }
 
@@ -73,6 +75,7 @@ enum Appearance: String, CaseIterable, Identifiable {
         case .cyberpunk: String(localized: "Cyberpunk")
         case .coffee: String(localized: "Coffee")
         case .rose: String(localized: "Rose")
+        case .custom: String(localized: "Custom")
         }
     }
 
@@ -168,8 +171,10 @@ private func dynamicPalette(_ cover: CoverColors?) -> Palette {
     return p
 }
 
-func makePalette(_ appearance: Appearance, accent: Accent, systemDark: Bool, cover: CoverColors?) -> Palette {
+func makePalette(_ appearance: Appearance, accent: Accent, systemDark: Bool, cover: CoverColors?, custom: Palette? = nil) -> Palette {
     switch appearance {
+    case .custom:
+        return custom ?? darkBase
     case .system:
         var p = systemDark ? darkBase : lightBase
         p.accent = systemDark ? accent.dark : accent.light

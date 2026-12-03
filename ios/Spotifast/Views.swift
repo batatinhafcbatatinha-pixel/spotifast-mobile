@@ -1,5 +1,6 @@
 import SafariServices
 import SwiftUI
+import UniformTypeIdentifiers
 
 let redirectURI = "http://127.0.0.1:8989/login"
 
@@ -14,11 +15,12 @@ struct RootView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let p = makePalette(app.appearance, accent: app.accent, systemDark: scheme == .dark, cover: app.cover)
+        let p = makePalette(app.appearance, accent: app.accent, systemDark: scheme == .dark, cover: app.cover, custom: app.customPalette)
         ZStack {
             p.background.ignoresSafeArea()
             if app.status.webSignedIn {
-                MainView()
+                // Adding songs to playlists, from any song menu (PlaylistViews.swift).
+                MainView().modifier(AddToPlaylistPresenter(inPlayer: false))
             } else {
                 SetupView()
             }
@@ -36,6 +38,7 @@ struct RootView: View {
                 .transition(.opacity)
                 .allowsHitTesting(false)
             }
+            UndoBar()
         }
         .environment(\.palette, p)
         .fontDesign(p.design)
@@ -47,6 +50,7 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $app.showNowPlaying) {
             NowPlayingView()
+                .modifier(AddToPlaylistPresenter(inPlayer: true))
                 .environmentObject(app)
                 .environment(\.palette, p)
                 .fontDesign(p.design)
@@ -59,6 +63,7 @@ struct RootView: View {
         } message: {
             Text(app.error ?? "")
         }
+        .modifier(ExportPresenter(app: app))
     }
 }
 
@@ -148,15 +153,27 @@ struct MainView: View {
             NavigationStack(path: $app.stack) {
                 Group {
                     switch app.tab {
+                    case .home: HomeView()
                     case .library: LibraryView()
                     case .search: SearchView()
                     case .stats: StatsView()
                     }
                 }
-                .navigationDestination(for: MusicList.self) { CollectionView(collection: $0) }
+                .navigationDestination(for: MusicList.self) { c in
+                    if c.uri == profilePageUri {
+                        ProfileView()
+                    } else if c.kind == .artist {
+                        ArtistView(artist: c)
+                    } else if c.kind == .folder {
+                        FolderView(collection: c)
+                    } else {
+                        CollectionView(collection: c)
+                    }
+                }
             }
             MiniPlayer()
             HStack {
+                tabButton(.home, "Home", "house")
                 tabButton(.library, "Library", "music.note.list")
                 tabButton(.search, "Search", "magnifyingglass")
                 tabButton(.stats, "Stats", "chart.bar")
@@ -187,18 +204,23 @@ struct Cover: View {
     let size: CGFloat
     var round = false
     var liked = false
+    /// A drawn cover for Liked Songs and the lists the app makes (LibraryFeatures.swift).
+    var art: CoverArt? = nil
+    /// For a song with no picture: its album's name, for colours and a letter.
+    var seed: String? = nil
 
     var body: some View {
         ZStack {
-            if liked {
-                LinearGradient(colors: [Color(hex: 0x4A2BD8), Color(hex: 0x9AC7C2)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Image(systemName: "heart.fill").foregroundStyle(.white)
+            if let drawn = art ?? (liked ? CoverArt.liked : nil), url == nil {
+                DrawnCover(art: drawn, size: size)
             } else if let url, let link = URL(string: url) {
                 AsyncImage(url: link) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     p.surface
                 }
+            } else if let seed, !seed.trimmingCharacters(in: .whitespaces).isEmpty {
+                LetterCover(seed: seed, size: size)
             } else {
                 p.surface
                 Image(systemName: "music.note").foregroundStyle(p.muted)
@@ -212,15 +234,22 @@ struct Cover: View {
 struct CollectionRow: View {
     @Environment(\.palette) private var p
     let collection: MusicList
+    /// While rows are being chosen: whether this one is.
+    var selected: Bool? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            Cover(url: collection.imageUrl, size: 56, round: collection.kind == .artist, liked: collection.kind == .liked)
+            Cover(url: collection.imageUrl, size: 56, round: collection.kind == .artist, art: collection.coverArt)
             VStack(alignment: .leading, spacing: 2) {
                 Text(collection.name).lineLimit(1)
                 Text(collection.subtitle).font(.footnote).foregroundStyle(p.muted).lineLimit(1)
             }
             Spacer()
+            if let selected {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? p.accent : p.muted)
+            }
         }
         .contentShape(Rectangle())
     }
@@ -232,10 +261,12 @@ struct SongRow: View {
     let current: Bool
     let onTap: () -> Void
     let onQueue: () -> Void
+    /// The list the row is in, for what only it offers (removing the song from it).
+    var collection: MusicList? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            Cover(url: song.imageUrl, size: 48)
+            Cover(url: song.imageUrl, size: 48, seed: song.album.isEmpty ? song.name : song.album)
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.name).lineLimit(1)
                     .foregroundStyle(current ? p.accent : (song.playable ? p.text : p.muted))
@@ -243,13 +274,14 @@ struct SongRow: View {
             }
             Spacer()
             Menu {
-                Button { onQueue() } label: { Label("Add to queue", systemImage: "text.badge.plus") }
+                SongMenuItems(song: song, collection: collection, onQueue: onQueue)
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(p.muted).padding(8)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture { if song.playable { onTap() } }
+        .contextMenu { SongMenuItems(song: song, collection: collection, onQueue: onQueue) }
     }
 }
 
@@ -295,24 +327,30 @@ struct LibraryView: View {
     @Environment(\.palette) private var p
     @State private var filtering = false
     @State private var themes = false
+    @State private var extra: LibraryExtra?
+    @State private var creating = false
+    @State private var importing = false
+    @State private var showBlocked = false
+    @State private var filing: FolderFiling?
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var removing: [MusicList] = []
 
     var body: some View {
         let shown = app.library
-        let showLiked = app.libraryShow != .albums && app.libraryShow != .mine &&
-            (app.libraryText.isEmpty || app.liked.name.lowercased().contains(app.libraryText.lowercased()))
+        let rows = app.folderRows + shown
+        let text = app.libraryText.trimmingCharacters(in: .whitespaces).lowercased()
+        let showLiked = (app.libraryShow == .all || app.libraryShow == .playlists) &&
+            (text.isEmpty || app.liked.name.lowercased().contains(text))
+        let showSpecial = showLiked && app.showSpecial && text.isEmpty && !selecting
         List {
             Section {
                 if filtering {
                     FilterField(hint: "Filter playlists and albums", text: $app.libraryText)
                 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(LibraryShow.allCases) { show in
-                            Chip(title: show.label, selected: app.libraryShow == show) {
-                                app.libraryShow = app.libraryShow == show ? .all : show
-                            }
-                        }
-                    }
+                filters
+                if app.privateListening {
+                    Text("Private listening: nothing played goes to your history").font(.footnote).foregroundStyle(p.accent)
                 }
                 Menu {
                     Picker("Sort", selection: $app.librarySort) {
@@ -334,13 +372,19 @@ struct LibraryView: View {
                     .padding()
                     .background(p.surface, in: RoundedRectangle(cornerRadius: 12))
                 }
-                if showLiked {
+                if showLiked && !selecting {
                     CollectionRow(collection: app.liked).onTapGesture { app.open(app.liked) }
                 }
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
-                    CollectionRow(collection: c).onTapGesture { app.open(c) }
+                if showSpecial {
+                    // The lists the app makes on the phone (LibraryFeatures.swift).
+                    ForEach(app.specialLists, id: \.uri) { c in
+                        CollectionRow(collection: c).onTapGesture { app.open(c) }
+                    }
                 }
-                if shown.isEmpty && !app.libraryLoading {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, c in
+                    row(c)
+                }
+                if rows.isEmpty && !app.libraryLoading {
                     Text("Nothing matches.").foregroundStyle(p.muted)
                 }
             }
@@ -350,23 +394,200 @@ struct LibraryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(p.background)
-        .navigationTitle("Your Library")
+        .navigationTitle(selecting ? String(localized: "\(selected.count) selected") : String(localized: "Your Library"))
         .toolbarBackground(p.background, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if selecting {
+                    Button("Done") { endSelection() }
+                } else {
+                    Button { app.openProfile() } label: { profilePicture }
+                        .accessibilityLabel("Your profile")
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    filtering.toggle()
-                    if !filtering { app.libraryText = "" }
-                } label: { Image(systemName: "magnifyingglass") }
-                Menu {
-                    Button("Refresh") { app.loadLibrary() }
-                    Button("Play what's on my other device here") { app.transfer() }
-                    Button("Theme") { themes = true }
-                    Button("Sign out", role: .destructive) { app.signOut() }
-                } label: { Image(systemName: "ellipsis.circle") }
+                if selecting {
+                    Button("Select all") { selected = Set(rows.map(\.uri)) }
+                    selectionMenu(rows.filter { selected.contains($0.uri) })
+                } else {
+                    Button { creating = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New playlist")
+                    Button {
+                        filtering.toggle()
+                        if !filtering { app.libraryText = "" }
+                    } label: { Image(systemName: "magnifyingglass") }
+                    mainMenu
+                }
             }
         }
         .sheet(isPresented: $themes) { ThemeSheet().environmentObject(app).environment(\.palette, p) }
+        .sheet(isPresented: $creating) {
+            PlaylistFormSheet(title: String(localized: "New playlist"), confirm: String(localized: "Create")) { name, description, isPublic, _ in
+                app.createPlaylist(name: name, description: description, isPublic: isPublic) { app.open($0) }
+            }
+            .environmentObject(app).environment(\.palette, p)
+        }
+        .sheet(isPresented: $showBlocked) { BlockedSheet().environmentObject(app).environment(\.palette, p) }
+        .sheet(item: $filing) { request in
+            FolderPickSheet(uris: request.uris) { endSelection() }
+                .environmentObject(app).environment(\.palette, p)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.m3uPlaylist, .commaSeparatedText, .plainText, .data]) { result in
+            if case .success(let url) = result { app.importFile(url) }
+        }
+        .confirmationDialog(removing.count == 1 ? String(localized: "Remove 1 item from your library?")
+                                                : String(localized: "Remove \(removing.count) items from your library?"),
+                            isPresented: Binding(get: { !removing.isEmpty }, set: { if !$0 { removing = [] } }),
+                            titleVisibility: .visible) {
+            let items = removing
+            Button("Remove", role: .destructive) {
+                app.removeFromLibrary(items)
+                removing = []
+                endSelection()
+            }
+            Button("Cancel", role: .cancel) { removing = [] }
+        } message: {
+            Text("Playlists you made can be brought back with Undo right after.")
+        }
+        .libraryExtras($extra, app: app, palette: p)
+    }
+
+    private func endSelection() {
+        selecting = false
+        selected = []
+    }
+
+    private var profilePicture: some View {
+        Group {
+            if let url = app.userImage.flatMap({ URL(string: $0) }) {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Image(systemName: "person.crop.circle")
+                }
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
+            } else {
+                Image(systemName: "person.crop.circle")
+            }
+        }
+    }
+
+    /// What to show, and whose, each a select (Android's "library filters as selects").
+    private var filters: some View {
+        let kinds: [LibraryShow] = app.hideTalk ? [.all, .playlists, .albums] : [.all, .playlists, .albums, .podcasts]
+        let kind = kinds.contains(app.libraryShow) ? app.libraryShow : .all
+        let owners: [LibraryShow] = [.all, .mine, .bySpotify]
+        let owner = owners.contains(app.libraryShow) ? app.libraryShow : .all
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Show", selection: Binding(get: { kind }, set: { app.libraryShow = $0 })) {
+                        ForEach(kinds) { Text($0.label).tag($0) }
+                    }
+                } label: {
+                    selectLabel(kind.label, active: kind != .all)
+                }
+                Menu {
+                    Picker("Owner", selection: Binding(get: { owner }, set: { app.libraryShow = $0 })) {
+                        ForEach(owners) { Text($0 == .all ? String(localized: "Any owner") : $0.label).tag($0) }
+                    }
+                    Divider()
+                    Toggle("Special playlists", isOn: $app.showSpecial)
+                } label: {
+                    selectLabel(owner == .all ? String(localized: "Any owner") : owner.label, active: owner != .all)
+                }
+            }
+        }
+    }
+
+    private func selectLabel(_ title: String, active: Bool) -> some View {
+        Label(title, systemImage: "chevron.down").font(.subheadline)
+            .labelStyle(TrailingIcon())
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(active ? p.raised : Color.clear, in: Capsule())
+            .overlay(Capsule().stroke(p.track, lineWidth: active ? 0 : 1))
+            .foregroundStyle(p.text)
+    }
+
+    private var mainMenu: some View {
+        Menu {
+            Section {
+                Button { app.loadLibrary() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                Button { creating = true } label: { Label("New playlist", systemImage: "plus") }
+                Button { filing = FolderFiling(uris: []) } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                Button { importing = true } label: { Label("Import playlist (M3U or CSV)", systemImage: "square.and.arrow.down") }
+                Button { app.exportLibrary() } label: { Label("Export library (JSON)", systemImage: "square.and.arrow.up") }
+            }
+            Section {
+                Button { app.shuffleTogether() } label: { Label("Shuffle the whole library", systemImage: "shuffle") }
+                Button { app.randomAlbum() } label: { Label("Random album", systemImage: "dice") }
+                Button { extra = .smart } label: { Label("Smart playlists", systemImage: "wand.and.stars") }
+                Button { extra = .releases } label: { Label("New releases", systemImage: "sparkles") }
+            }
+            Section {
+                Toggle("Private listening", isOn: $app.privateListening)
+                Toggle("Hide podcasts and audiobooks", isOn: $app.hideTalk)
+                Toggle("Skip explicit songs", isOn: $app.skipExplicit)
+                Toggle("Only explicit when both exist", isOn: $app.onlyExplicitEdition)
+            }
+            Section {
+                Button { showBlocked = true } label: { Label("Blocked", systemImage: "hand.raised") }
+                Button { themes = true } label: { Label("Theme", systemImage: "paintpalette") }
+                Button { app.transfer() } label: { Label("Play what's on my other device here", systemImage: "iphone.and.arrow.forward") }
+                Button(role: .destructive) { app.signOut() } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+    }
+
+    private func selectionMenu(_ picked: [MusicList]) -> some View {
+        let removable = picked.filter { $0.kind != .folder }
+        return Menu {
+            Button {
+                let lists = app.expandFolders(picked)
+                if !lists.isEmpty { app.shuffleTogether(lists) }
+                endSelection()
+            } label: { Label("Shuffle together", systemImage: "shuffle") }
+            if !picked.isEmpty && picked.allSatisfy({ $0.kind == .playlist }) {
+                Button { filing = FolderFiling(uris: picked.map(\.uri)) } label: {
+                    Label("Move to folder", systemImage: "folder")
+                }
+            }
+            if !removable.isEmpty {
+                Button(role: .destructive) { removing = removable } label: {
+                    Label("Remove from library", systemImage: "trash")
+                }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+        .disabled(picked.isEmpty)
+    }
+
+    private func row(_ c: MusicList) -> some View {
+        CollectionRow(collection: c, selected: selecting ? selected.contains(c.uri) : nil)
+            .onTapGesture {
+                if selecting {
+                    if selected.contains(c.uri) { selected.remove(c.uri) } else { selected.insert(c.uri) }
+                } else {
+                    app.open(c)
+                }
+            }
+            .contextMenu {
+                if !selecting {
+                    Button {
+                        selecting = true
+                        selected = [c.uri]
+                    } label: { Label("Select", systemImage: "checkmark.circle") }
+                    if c.kind == .playlist {
+                        Button { filing = FolderFiling(uris: [c.uri]) } label: { Label("Move to folder", systemImage: "folder") }
+                    }
+                    if c.kind != .folder {
+                        Button(role: .destructive) { removing = [c] } label: {
+                            Label(c.ownedBy(app.userId) ? String(localized: "Delete playlist") : String(localized: "Remove from library"),
+                                  systemImage: "trash")
+                        }
+                    }
+                }
+            }
     }
 }
 
@@ -377,43 +598,57 @@ struct CollectionView: View {
     @Environment(\.palette) private var p
     let collection: MusicList
     @State private var filtering = false
+    /// Songs being chosen for an action, by `songKey`.
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    /// The playlist's songs while they are put in order.
+    @State private var draft: [Song]?
+    /// An order waiting for "Save this order" to be confirmed.
+    @State private var pendingOrder: [Song]?
+    @State private var editing = false
+    @State private var confirmingRemove = false
+    @State private var naming = false
+    @State private var newName = ""
 
     var body: some View {
+        // The library's version, which shows an edit at once.
+        let c = app.latest(collection)
         let all = app.songs[collection.uri]
         let songs = app.shownSongs(collection) ?? []
         let loading = app.loading(collection)
+        let owned = c.ownedBy(app.userId)
+        let chosen = songs.filter { selected.contains(songKey($0)) }
         List {
             Section {
-                VStack(spacing: 10) {
-                    Cover(url: collection.imageUrl, size: 180, round: collection.kind == .artist, liked: collection.kind == .liked)
-                    Text(collection.name).font(.title2.bold()).multilineTextAlignment(.center)
-                    Text(collection.subtitle).foregroundStyle(p.muted)
-                    HStack(spacing: 12) {
-                        Button { app.playShown(collection, songs, from: nil) } label: {
-                            Label("Play", systemImage: "play.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .foregroundStyle(p.onAccent)
-                        Button { app.playShown(collection, songs, from: nil, shuffle: true) } label: {
-                            Label("Shuffle", systemImage: "shuffle")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .disabled(songs.isEmpty)
-                }
-                .frame(maxWidth: .infinity)
-                if filtering {
+                header(c, songs: songs, owned: owned)
+                if filtering && draft == nil {
                     FilterField(hint: "Filter by title, artist or album", text: $app.songFilter.text)
                 }
                 if let all {
-                    controls(all: all, shownCount: songs.count, loading: loading)
+                    if draft == nil { controls(all: all, shownCount: songs.count, loading: loading) }
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
                 }
-                ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
-                    SongRow(song: song, current: song.uri == app.player.track?.uri,
-                            onTap: { app.playShown(collection, songs, from: index) },
-                            onQueue: { app.queue(song) })
+                if let draft {
+                    ForEach(Array(draft.enumerated()), id: \.offset) { index, song in
+                        ReorderRow(song: song, canMoveUp: index > 0, canMoveDown: index < draft.count - 1) { delta in
+                            move(index, by: delta)
+                        }
+                    }
+                } else if selecting {
+                    ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
+                        let key = songKey(song)
+                        SelectableSongRow(song: song, selected: selected.contains(key))
+                            .onTapGesture {
+                                if selected.contains(key) { selected.remove(key) } else { selected.insert(key) }
+                            }
+                    }
+                } else {
+                    ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
+                        SongRow(song: song, current: song.uri == app.player.track?.uri,
+                                onTap: { app.playShown(collection, songs, from: index) },
+                                onQueue: { app.queue(song) }, collection: collection)
+                    }
                 }
             }
             .listRowBackground(p.background)
@@ -422,15 +657,212 @@ struct CollectionView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(p.background)
-        .navigationTitle(collection.name)
+        .navigationTitle(selecting ? String(localized: "\(selected.count) selected") : (draft != nil ? String(localized: "Reorder") : c.name))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(selecting || draft != nil)
         .toolbarBackground(p.background, for: .navigationBar)
         .toolbar {
-            Button {
-                filtering.toggle()
-                if !filtering { app.songFilter.text = "" }
-            } label: { Image(systemName: "magnifyingglass") }
+            ToolbarItem(placement: .topBarLeading) {
+                if selecting {
+                    Button("Done") { endSelection() }
+                } else if draft != nil {
+                    Button("Cancel") { draft = nil }
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if selecting {
+                    Button("Select all") { selected = Set(songs.map { songKey($0) }) }
+                    selectionMenu(c, chosen: chosen)
+                } else if let draft {
+                    Button("Save this order") { pendingOrder = draft }
+                } else {
+                    Button {
+                        filtering.toggle()
+                        if !filtering { app.songFilter.text = "" }
+                    } label: { Image(systemName: "magnifyingglass") }
+                    CollectionExtrasMenu(collection: collection)
+                    headerMenu(c, all: all, songs: songs, loading: loading != nil, owned: owned)
+                }
+            }
         }
+        .sheet(isPresented: $editing) {
+            PlaylistFormSheet(title: String(localized: "Edit playlist"), confirm: String(localized: "Save"),
+                              name: c.name, description: c.description, isPublic: c.isPublic == true,
+                              allowsCover: true) { name, description, isPublic, cover in
+                app.savePlaylist(app.latest(collection), name: name, description: description, isPublic: isPublic, cover: cover)
+            }
+            .environmentObject(app).environment(\.palette, p)
+        }
+        .confirmationDialog(String(localized: "Remove 1 item from your library?"), isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { app.removeFromLibrary([c]) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Playlists you made can be brought back with Undo right after.")
+        }
+        .confirmationDialog(String(localized: "Save this order"),
+                            isPresented: Binding(get: { pendingOrder != nil }, set: { if !$0 { pendingOrder = nil } }),
+                            titleVisibility: .visible) {
+            let order = pendingOrder ?? []
+            Button("Save") {
+                app.saveOrder(c, order)
+                draft = nil
+                pendingOrder = nil
+            }
+            Button("Cancel", role: .cancel) { pendingOrder = nil }
+        } message: {
+            Text("The playlist will keep the order on screen. Spotify then shows every song as added today.")
+        }
+        .alert("Save as playlist", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Create") {
+                app.createPlaylist(name: newName, uris: chosen.map(\.uri)) { created in
+                    app.showNotice(String(localized: "Added to \(created.name)."))
+                }
+                endSelection()
+            }
+            .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// A song's place in its list with its URI, which tells repeated copies apart.
+    private func songKey(_ song: Song) -> String { "\(song.order):\(song.uri)" }
+
+    private func endSelection() {
+        selecting = false
+        selected = []
+    }
+
+    private func move(_ index: Int, by delta: Int) {
+        guard var list = draft, list.indices.contains(index), list.indices.contains(index + delta) else { return }
+        list.swapAt(index, index + delta)
+        draft = list
+    }
+
+    private func header(_ c: MusicList, songs: [Song], owned: Bool) -> some View {
+        let line = [c.subtitle, visibility(c)].filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(spacing: 10) {
+            Cover(url: c.imageUrl, size: 180, round: c.kind == .artist, art: c.coverArt)
+                .onTapGesture { if owned { editing = true } }
+            Text(c.name).font(.title2.bold()).multilineTextAlignment(.center)
+            if !c.description.isEmpty {
+                Text(c.description).font(.footnote).foregroundStyle(p.muted).lineLimit(3).multilineTextAlignment(.center)
+            }
+            Text(line).foregroundStyle(p.muted)
+            HStack(spacing: 12) {
+                Button { app.playShown(collection, songs, from: nil) } label: {
+                    Label("Play", systemImage: "play.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(p.onAccent)
+                Button { app.playShown(collection, songs, from: nil, shuffle: true) } label: {
+                    Label("Shuffle", systemImage: "shuffle")
+                }
+                .buttonStyle(.bordered)
+            }
+            .disabled(songs.isEmpty)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Whether a playlist is public, private or collaborative; empty for the rest.
+    private func visibility(_ c: MusicList) -> String {
+        guard c.kind == .playlist else { return "" }
+        if c.collaborative { return String(localized: "Collaborative") }
+        if let isPublic = c.isPublic { return isPublic ? String(localized: "Public") : String(localized: "Private") }
+        return ""
+    }
+
+    /// The list's own menu: reading again, radio, editing, reordering and the like.
+    private func headerMenu(_ c: MusicList, all: [Song]?, songs: [Song], loading: Bool, owned: Bool) -> some View {
+        let editable = c.editableBy(app.userId) && c.kind == .playlist
+        let ready = !(all ?? []).isEmpty && !loading
+        let ordered = app.songSort == .standard && !app.songFilter.active
+        let saved = app.inLibrary(c)
+        return Menu {
+            Section {
+                Button { app.refresh(collection) } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                if ready {
+                    Button { selecting = true } label: { Label("Select songs", systemImage: "checkmark.circle") }
+                    Button { app.pickPlaylists(for: all ?? []) } label: {
+                        Label("Add to other playlist", systemImage: "text.badge.plus")
+                    }
+                }
+                if c.kind == .playlist || c.kind == .album {
+                    Button { app.startRadio(c.uri) } label: { Label("Start radio", systemImage: "dot.radiowaves.left.and.right") }
+                }
+                if (c.kind == .playlist || c.kind == .album || c.kind == .show) && !saved {
+                    Button { app.saveToLibrary(c) } label: { Label("Save to library", systemImage: "plus.square.on.square") }
+                }
+            }
+            Section {
+                if owned {
+                    Button { editing = true } label: { Label("Edit playlist", systemImage: "pencil") }
+                }
+                if editable && ordered {
+                    Button { draft = (all ?? []).sorted { $0.order < $1.order } } label: {
+                        Label("Reorder", systemImage: "arrow.up.arrow.down")
+                    }
+                    .disabled(!ready)
+                }
+                if editable && !ordered && !app.songFilter.active {
+                    Button { pendingOrder = songs } label: { Label("Save this order", systemImage: "list.number") }
+                        .disabled(!ready)
+                }
+                if editable {
+                    Button { app.removeDuplicates(c) } label: {
+                        Label("Remove duplicates", systemImage: "line.3.horizontal.decrease")
+                    }
+                    .disabled(!ready)
+                }
+                if c.kind == .playlist || c.kind == .album {
+                    Button { app.likeAll(c) } label: { Label("Like all songs", systemImage: "heart") }
+                        .disabled(loading)
+                }
+                if ready, let all {
+                    ShareLink(item: M3USongsFile(name: c.name, songs: all), preview: SharePreview(c.name)) {
+                        Label("Export as M3U", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
+            if saved {
+                Button(role: .destructive) { confirmingRemove = true } label: {
+                    Label(owned ? String(localized: "Delete playlist") : String(localized: "Remove from library"), systemImage: "trash")
+                }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+    }
+
+    /// What can be done with the songs chosen.
+    private func selectionMenu(_ c: MusicList, chosen: [Song]) -> some View {
+        let removeLabel = c.kind == .liked ? String(localized: "Remove from Liked Songs")
+            : c.uri == app.listenLaterList.uri ? String(localized: "Remove from Listen later")
+            : String(localized: "Remove from this playlist")
+        return Menu {
+            Button {
+                app.pickPlaylists(for: chosen)
+                endSelection()
+            } label: { Label("Add to playlist", systemImage: "text.badge.plus") }
+            Button {
+                for song in chosen { app.queue(song) }
+                endSelection()
+            } label: { Label("Add to queue", systemImage: "text.append") }
+            Button {
+                app.playList(chosen, from: nil, shuffle: true)
+                endSelection()
+            } label: { Label("Shuffle together", systemImage: "shuffle") }
+            Button {
+                newName = ""
+                naming = true
+            } label: { Label("Save as playlist", systemImage: "plus.rectangle.on.rectangle") }
+            if app.canRemoveSongs(from: c) {
+                Button(role: .destructive) {
+                    app.removeSongs(c, chosen)
+                    endSelection()
+                } label: { Label(removeLabel, systemImage: "minus.circle") }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+        .disabled(chosen.isEmpty)
     }
 
     @ViewBuilder
@@ -489,11 +921,12 @@ struct SearchView: View {
     @Environment(\.palette) private var p
 
     var body: some View {
-        let r = app.results
+        let r = app.shownResults
         let playing = app.player.track?.uri
         List {
             Section {
                 FilterField(hint: "What do you want to listen to?", text: Binding(get: { app.query }, set: { app.search($0) }))
+                SearchFiltersView()
                 if app.searching { ProgressView().frame(maxWidth: .infinity) }
             }
             .listRowBackground(p.background)
@@ -563,6 +996,12 @@ struct StatsView: View {
                         }
                     }
                 }
+                if app.statsKind == .songs && !(stats?.songs.isEmpty ?? true) {
+                    Button { app.saveTopAsPlaylist() } label: {
+                        Label(String(localized: "Save as playlist"), systemImage: "text.badge.plus").font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                }
                 if app.statsLoading { ProgressView().frame(maxWidth: .infinity) }
                 StatsNote(period: period, kind: app.statsKind, stats: stats)
                 if let stats {
@@ -615,8 +1054,15 @@ struct StatsView: View {
         .navigationTitle("Your stats")
         .toolbarBackground(p.background, for: .navigationBar)
         .toolbar {
-            Button { app.loadStats(force: true) } label: { Image(systemName: "arrow.clockwise") }
-                .accessibilityLabel("Refresh")
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { app.prepareGenreShuffle() } label: { Image(systemName: "shuffle") }
+                    .accessibilityLabel(String(localized: "Shuffle by genre"))
+                Button { app.loadStats(force: true) } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("Refresh")
+            }
+        }
+        .sheet(isPresented: Binding(get: { app.genrePool != nil }, set: { if !$0 { app.genrePool = nil } })) {
+            GenrePickerSheet().environmentObject(app).environment(\.palette, p)
         }
         .task(id: period) { app.loadStats() }
     }
@@ -717,6 +1163,7 @@ struct MiniPlayer: View {
     @Environment(\.palette) private var p
 
     var body: some View {
+        VStack(spacing: 0) {
         if let track = app.player.track {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
@@ -749,6 +1196,9 @@ struct MiniPlayer: View {
             .padding(.bottom, 4)
             .onTapGesture { app.showNowPlaying = true }
         }
+        }
+        // The song menus' sheets over the main screens (SongMenu.swift).
+        .modifier(SongSheets(inPlayer: false))
     }
 }
 
@@ -761,6 +1211,8 @@ struct NowPlayingView: View {
     @EnvironmentObject var app: AppModel
     @Environment(\.palette) private var p
     @State private var dragging: Double?
+    @State private var sheet: PlayerSheet?
+    @State private var fullScreen = false
 
     var body: some View {
         let state = app.player
@@ -774,12 +1226,24 @@ struct NowPlayingView: View {
                     Text(state.activeClient.isEmpty ? String(localized: "Now playing") : String(localized: "Playing from \(state.activeClient)"))
                         .font(.subheadline).foregroundStyle(p.muted)
                     Spacer()
+                    NowPlayingMenu(fullScreen: $fullScreen)
                 }
                 Cover(url: track?.artUrl, size: UIScreen.main.bounds.width - 48)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 4) {
+                    // The title opens the album, the artists the first artist.
                     Text(track?.title ?? String(localized: "Nothing playing")).font(.title2.bold()).lineLimit(1)
+                        .onTapGesture {
+                            guard let uri = track?.uri, uri.hasPrefix("spotify:track:") else { return }
+                            app.showNowPlaying = false
+                            app.openAlbum(of: uri, albumUri: nil)
+                        }
                     Text(track?.artists ?? "").foregroundStyle(p.muted).lineLimit(1)
+                        .onTapGesture {
+                            guard let artist = track?.artistUris.first else { return }
+                            app.showNowPlaying = false
+                            app.openUri(artist)
+                        }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 PositionReader { position in
@@ -829,12 +1293,26 @@ struct NowPlayingView: View {
                     }
                 }
                 .foregroundStyle(p.text)
+                NowPlayingTools(sheet: $sheet)
                 if let error = state.error {
                     Text(error).foregroundStyle(.red)
                 }
                 Spacer()
             }
             .padding(24)
+            // Stars and tags, credits (SongMenu.swift).
+            .modifier(SongSheets(inPlayer: true))
+        }
+        .sheet(item: $sheet) { shown in
+            PlayerSheetView(sheet: shown)
+                .environmentObject(app)
+                .environment(\.palette, p)
+                .tint(p.accent)
+        }
+        .fullScreenCover(isPresented: $fullScreen) {
+            AmbientView()
+                .environmentObject(app)
+                .environment(\.palette, p)
         }
     }
 }
@@ -850,7 +1328,7 @@ struct ThemeSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(Appearance.allCases) { appearance in
+                    ForEach(Appearance.allCases.filter { $0 != .custom }) { appearance in
                         Button {
                             app.appearance = appearance
                         } label: {
@@ -881,6 +1359,7 @@ struct ThemeSheet: View {
                         }
                     }
                 }
+                CustomThemesSection()
             }
             .navigationTitle("Theme")
             .toolbar { Button("Done") { dismiss() } }
