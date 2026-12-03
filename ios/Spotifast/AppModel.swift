@@ -3,7 +3,7 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
-enum Tab { case library, search, stats }
+enum Tab { case home, library, search, stats }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -14,7 +14,7 @@ final class AppModel: ObservableObject {
     /// A sign-in page to show in Safari.
     @Published var loginURL: URL?
 
-    @Published var tab = Tab.library
+    @Published var tab = Tab.home
     @Published var stack: [MusicList] = []
     @Published var songs: [String: [Song]] = [:]
     @Published var songsLoading: [String: (Int, Int)] = [:]
@@ -46,6 +46,29 @@ final class AppModel: ObservableObject {
     @Published private(set) var searching = false
     private var searchTask: Task<Void, Never>?
 
+    // Artists, profile, home and search extras (ArtistViews.swift, HomeView.swift, SearchExtras.swift).
+    /// Whether each artist is followed, by URI, as far as this session has asked.
+    @Published var following: [String: Bool] = [:]
+    /// Followers and picture of each artist opened, by URI.
+    @Published var artistInfo: [String: ArtistInfo] = [:]
+    @Published var profile: Profile?
+    /// The account's favourite artists lately, for the home page.
+    @Published var homeArtists: [MusicList] = []
+    /// Pictures chosen on this phone for artists: file names in `artistPhotoDirectory`, by artist URI.
+    @Published var artistImages: [String: String] = UserDefaults.standard.dictionary(forKey: "artist_images") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(artistImages, forKey: "artist_images") }
+    }
+    /// Each artist's genres, by URI, as Spotify gave them; kept between launches.
+    @Published var genres: [String: [String]] = UserDefaults.standard.dictionary(forKey: "artist_genres") as? [String: [String]] ?? [:] {
+        didSet { UserDefaults.standard.set(genres, forKey: "artist_genres") }
+    }
+    /// The library's songs gathered for "Shuffle by genre", while its genre is picked.
+    @Published var genrePool: [Song]?
+    /// Search filters: years ("1990" or "1990-1999"), a genre, and other takes left out.
+    @Published var searchYears = ""
+    @Published var searchGenre = ""
+    @Published var searchHideVersions = false
+
     @Published private(set) var player = PlayerState()
     private(set) var userId: String?
 
@@ -73,6 +96,65 @@ final class AppModel: ObservableObject {
     @Published var blocked: [String: String] { didSet { defaults.set(blocked, forKey: "blocked") } }
     /// The listener's stars for songs, 1 to 5, by URI.
     @Published var ratings: [String: Int] { didSet { defaults.set(ratings, forKey: "ratings") } }
+    /// The listener's own tags for songs, by URI.
+    @Published var tags: [String: [String]] = UserDefaults.standard.dictionary(forKey: "song_tags") as? [String: [String]] ?? [:] {
+        didSet { defaults.set(tags, forKey: "song_tags") }
+    }
+    /// Songs set aside for a while ("tired of it"): until when, in seconds since 1970, by URI.
+    @Published var snoozed: [String: Double] = UserDefaults.standard.dictionary(forKey: "snoozed") as? [String: Double] ?? [:] {
+        didSet { defaults.set(snoozed, forKey: "snoozed") }
+    }
+    /// Whether songs are liked, by URI, as far as this session has asked.
+    @Published var likedSongs: [String: Bool] = [:]
+    /// Songs left before the sleep timer pauses, when it counts songs.
+    @Published var sleepSongsLeft: Int?
+    /// The list of songs Spotifast last handed the player, for "Play next".
+    var handedList: [String]?
+    /// The sheet a song's menu opened (stars and tags, credits and so on).
+    @Published var songSheet: SongSheet?
+    // Smart playlists, bells, custom themes and exports (SmartPlaylists.swift, Watcher.swift, CustomTheme.swift).
+    /// Imported themes (THEMES.md), and the one in use when the appearance is Custom.
+    @Published var customThemes: [CustomTheme] = CustomTheme.listFrom(UserDefaults.standard.string(forKey: "custom_themes")) {
+        didSet { defaults.set(CustomTheme.store(customThemes), forKey: "custom_themes") }
+    }
+    @Published var customThemeName: String? = UserDefaults.standard.string(forKey: "custom_theme") {
+        didSet { defaults.set(customThemeName, forKey: "custom_theme") }
+    }
+    /// The rules of each smart playlist, with the Spotify playlist each one writes.
+    @Published var smartRules: [SmartRules] = SmartRules.listFrom(UserDefaults.standard.data(forKey: "smart_playlists")) {
+        didSet { defaults.set(SmartRules.store(smartRules), forKey: "smart_playlists") }
+    }
+    /// Artists with their bell on, by URI, and playlists, by ID: what was seen of each.
+    @Published var watchedArtists: [String: Watched] = Watched.mapFrom(UserDefaults.standard.data(forKey: "watch_artists")) {
+        didSet { defaults.set(Watched.store(watchedArtists), forKey: "watch_artists") }
+    }
+    @Published var watchedPlaylists: [String: Watched] = Watched.mapFrom(UserDefaults.standard.data(forKey: "watch_playlists")) {
+        didSet { defaults.set(Watched.store(watchedPlaylists), forKey: "watch_playlists") }
+    }
+    /// The newest releases of the artists followed or belled, newest first; nil until read.
+    @Published var releasesFeed: [MusicList]?
+    /// A file made to be saved, for the file exporter.
+    @Published var exportFile: ExportFile?
+    // Library and playlists (LibraryFeatures.swift, PlaylistViews.swift).
+    /// Folders made on this phone to group playlists.
+    @Published var folders: [Folder] { didSet { defaults.set(try? JSONEncoder().encode(folders), forKey: "folders") } }
+    /// Songs saved on this phone to hear later, newest first.
+    @Published var listenLater: [Song] { didSet { defaults.set(try? JSONEncoder().encode(listenLater), forKey: "listen_later") } }
+    /// Shows the lists made on the phone (history and the like) in the library.
+    @Published var showSpecial: Bool { didSet { defaults.set(showSpecial, forKey: "show_special") } }
+    /// Hides podcasts and audiobooks: podcasts in the library, episodes in lists.
+    @Published var hideTalk: Bool {
+        didSet {
+            defaults.set(hideTalk, forKey: "hide_talk")
+            if hideTalk && libraryShow == .podcasts { libraryShow = .all }
+        }
+    }
+    /// Private listening: nothing played goes to the history on this phone.
+    @Published var privateListening: Bool { didSet { if privateListening != oldValue { notePrivateListening(privateListening) } } }
+    /// Songs on their way to playlists, while the sheet to choose them is open.
+    @Published var adding: SongsToAdd?
+    /// A message with an Undo button.
+    @Published var undoNotice: UndoNotice?
     @Published private(set) var cover: CoverColors?
     private var coverURL: String?
 
@@ -92,6 +174,11 @@ final class AppModel: ObservableObject {
         blocked = saved.dictionary(forKey: "blocked") as? [String: String] ?? [:]
         ratings = saved.dictionary(forKey: "ratings") as? [String: Int] ?? [:]
         userImage = saved.string(forKey: "me_image")
+        folders = saved.data(forKey: "folders").flatMap { try? JSONDecoder().decode([Folder].self, from: $0) } ?? []
+        listenLater = saved.data(forKey: "listen_later").flatMap { try? JSONDecoder().decode([Song].self, from: $0) } ?? []
+        showSpecial = saved.bool(forKey: "show_special")
+        hideTalk = saved.bool(forKey: "hide_talk")
+        privateListening = saved.double(forKey: "private_since") > 0
 
         let files = FileManager.default
         let data = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("spotifast")
@@ -123,7 +210,10 @@ final class AppModel: ObservableObject {
     }
 
     var library: [MusicList] {
-        arrangeLibrary(playlists + albums + shows, sort: librarySort, show: libraryShow, text: libraryText, myId: userId, played: played)
+        // Playlists in a folder show in the folder, unless looked for by name.
+        let inFolders = libraryText.isEmpty ? Set(folders.flatMap(\.playlists)) : Set<String>()
+        let items = playlists.filter { !inFolders.contains($0.uri) } + albums + (hideTalk ? [] : shows)
+        return arrangeLibrary(items, sort: librarySort, show: libraryShow, text: libraryText, myId: userId, played: played)
     }
 
     /// The songs played here and reported from other devices, newest first.
@@ -134,14 +224,18 @@ final class AppModel: ObservableObject {
 
     func shownSongs(_ c: MusicList) -> [Song]? {
         songs[c.uri].map { all in
-            let kept = all.filter { !(skipExplicit && $0.explicit) }
-            return arrangeSongs(keepEdition(kept, onlyExplicitEdition ? .explicit : .both), sort: songSort, filter: songFilter, ratings: ratings)
+            let kept = all.filter { !(skipExplicit && $0.explicit) && !(hideTalk && c.kind != .show && isTalk($0.uri)) }
+            return arrangeSongs(keepEdition(kept, onlyExplicitEdition ? .explicit : .both), sort: songSort, filter: songFilter, ratings: ratings,
+                                plays: songSort == .mostPlayed ? playCounts() : [:])
         }
     }
 
     func isBlocked(_ song: Song) -> Bool {
-        blocked[song.uri] != nil || song.artistUris.contains { blocked[$0] != nil }
+        blocked[song.uri] != nil || song.artistUris.contains { blocked[$0] != nil } || isSnoozed(song.uri)
     }
+
+    /// Whether the song is set aside ("tired of it") for now.
+    func isSnoozed(_ uri: String) -> Bool { (snoozed[uri] ?? 0) > Date().timeIntervalSince1970 }
 
     func loading(_ c: MusicList) -> (Int, Int)? { songsLoading[c.uri] }
 
@@ -239,6 +333,7 @@ final class AppModel: ObservableObject {
                 albums = try await Spotify.savedAlbums()
                 shows = (try? await Spotify.savedShows()) ?? shows
                 loadPlayed()
+                libraryLoaded()
             } catch {
                 failed(error)
             }
@@ -257,7 +352,7 @@ final class AppModel: ObservableObject {
     private func readRecentlyPlayed() async -> Bool {
         guard let recent = try? await Spotify.recentlyPlayed() else { return false }
         played = recent.contexts
-        playLog.keepReported(recent.plays)
+        playLog.keepReported(recent.plays.filter { !isPrivatePlay($0.at) })
         return true
     }
 
@@ -307,6 +402,11 @@ final class AppModel: ObservableObject {
     func open(_ c: MusicList) {
         songFilter = SongFilter()
         stack.append(c)
+        if c.kind == .folder { return }
+        if c.kind == .special {
+            loadSpecial(c)
+            return
+        }
         if c.kind == .history {
             songs[c.uri] = historySongs()
             return
@@ -352,7 +452,7 @@ final class AppModel: ObservableObject {
             if Task.isCancelled { return }
             searching = true
             do {
-                let found = try await Spotify.search(text)
+                let found = try await Spotify.search(searchQueryWithFilters(text))
                 if !Task.isCancelled { results = found }
             } catch {
                 if !Task.isCancelled { failed(error) }
@@ -373,7 +473,12 @@ final class AppModel: ObservableObject {
         await refreshStatus()
     }
 
-    private func send(_ command: [String: Any]) {
+    func send(_ command: [String: Any]) {
+        if command["cmd"] as? String == "load" {
+            // Kept for "Play next", which loads the list again with a song added.
+            let uris = command["uris"] as? [String] ?? []
+            handedList = uris.isEmpty ? nil : uris
+        }
         Task {
             do {
                 if !player.connected {
@@ -413,7 +518,7 @@ final class AppModel: ObservableObject {
     func playShown(_ collection: MusicList, _ shown: [Song], from index: Int?, shuffle: Bool = false) {
         // An artist's context ignores the song chosen, so its top songs go as a list;
         // shuffling, blocking and the explicit choices need the list too.
-        if songSort == .standard && !songFilter.active && !shuffle && collection.kind != .artist && collection.kind != .history
+        if songSort == .standard && !songFilter.active && !shuffle && collection.kind != .artist && collection.kind != .history && collection.kind != .special
             && !skipExplicit && !onlyExplicitEdition && !shown.contains(where: isBlocked) {
             play(collection, index.map { shown[$0] }, shuffle: shuffle)
             return
@@ -462,7 +567,7 @@ final class AppModel: ObservableObject {
         guard let text = try? await background({ try Core.playerState() }) else { return }
         let state = PlayerState(parseJSON(text))
         // Every report, changed or not: listening time is counted between them.
-        playLog.observe(state)
+        if !privateListening { playLog.observe(state) }
         if state != player {
             if sleepAt == .distantFuture, let was = sleepTrack, state.track?.uri != was, state.track != nil {
                 // The song the timer waited for has ended.
@@ -638,6 +743,11 @@ extension AppModel {
 
     /// Reads `c` again from Spotify, past the songs kept on the phone.
     func refresh(_ c: MusicList) {
+        if c.kind == .folder { return }
+        if c.kind == .special {
+            loadSpecial(c)
+            return
+        }
         if c.kind == .history {
             songs[c.uri] = historySongs()
             return
@@ -916,7 +1026,7 @@ extension AppModel {
     /// come from the phone, so this asks Spotify little.
     func shuffleTogether(_ collections: [MusicList] = []) {
         let chosen = (collections.isEmpty ? [liked] + playlists + albums : collections)
-            .filter { $0.kind != .show && $0.kind != .history }
+            .filter { $0.kind != .show && $0.kind != .history && $0.kind != .folder && $0.kind != .special }
         runBusy(String(localized: "Gathering songs…")) { [weak self] in
             guard let self else { return }
             var all: [Song] = []
@@ -952,10 +1062,18 @@ extension AppModel {
                 if let found = try await Spotify.find(track) { uris.append(found.uri) }
             }
             let name = (fileName as NSString).deletingPathExtension
+            let title = name.isEmpty ? String(localized: "Imported playlist") : name
             var seen = Set<String>()
-            let created = try await self.makePlaylist(name.isEmpty ? String(localized: "Imported playlist") : name,
-                                                      description: "", isPublic: false,
-                                                      uris: uris.filter { seen.insert($0).inserted })
+            let unique = uris.filter { seen.insert($0).inserted }
+            let created: MusicList
+            do {
+                created = try await self.makePlaylist(title, description: "", isPublic: false, uris: unique)
+            } catch {
+                // The songs were found: only making the playlist waits for Spotify.
+                guard let until = limitedUntil(error.localizedDescription) else { throw error }
+                self.waitToImport(PendingImport(name: title, uris: unique, read: tracks.count), until: until)
+                return
+            }
             self.showNotice(String(localized: "Imported \(uris.count) of \(tracks.count) songs."))
             self.open(created)
         }

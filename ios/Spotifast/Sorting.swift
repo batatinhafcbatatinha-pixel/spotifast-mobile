@@ -20,7 +20,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 }
 
 enum LibraryShow: String, CaseIterable, Identifiable {
-    case all, playlists, albums, podcasts, mine
+    case all, playlists, albums, podcasts, mine, bySpotify
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -29,12 +29,13 @@ enum LibraryShow: String, CaseIterable, Identifiable {
         case .albums: String(localized: "Albums")
         case .podcasts: String(localized: "Podcasts")
         case .mine: String(localized: "By you")
+        case .bySpotify: String(localized: "By Spotify")
         }
     }
 }
 
 enum SongSort: String, CaseIterable, Identifiable {
-    case standard, addedNew, addedOld, title, artist, album, shortest, longest, newest, oldest, popular
+    case standard, addedNew, addedOld, title, artist, album, shortest, longest, newest, oldest, popular, mostPlayed
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -49,6 +50,7 @@ enum SongSort: String, CaseIterable, Identifiable {
         case .newest: String(localized: "Newest releases")
         case .oldest: String(localized: "Oldest releases")
         case .popular: String(localized: "Most popular")
+        case .mostPlayed: String(localized: "Most played")
         }
     }
 }
@@ -100,6 +102,7 @@ func arrangeLibrary(
         case .albums: c.kind == .album
         case .podcasts: c.kind == .show
         case .mine: c.kind == .playlist && c.ownerId != nil && c.ownerId == myId
+        case .bySpotify: c.kind == .playlist && c.ownerId == "spotify"
         }
         return kindOk && (matches(c.name, text) || matches(c.subtitle, text))
     }
@@ -126,7 +129,8 @@ func arrangeLibrary(
     }
 }
 
-func arrangeSongs(_ songs: [Song], sort: SongSort, filter: SongFilter, ratings: [String: Int] = [:]) -> [Song] {
+/// `plays` counts each song's plays by URI, for `.mostPlayed`.
+func arrangeSongs(_ songs: [Song], sort: SongSort, filter: SongFilter, ratings: [String: Int] = [:], plays: [String: Int] = [:]) -> [Song] {
     let shown = songs.filter { s in
         (matches(s.name, filter.text) || matches(s.artists, filter.text) || matches(s.album, filter.text)) &&
             filter.length.contains(s.durationMs) && !(filter.hideExplicit && s.explicit) &&
@@ -144,6 +148,7 @@ func arrangeSongs(_ songs: [Song], sort: SongSort, filter: SongFilter, ratings: 
     case .newest: return shown.sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }
     case .oldest: return shown.sorted { ($0.releaseDate ?? "\u{FFFF}") < ($1.releaseDate ?? "\u{FFFF}") }
     case .popular: return shown.sorted { $0.popularity > $1.popularity }
+    case .mostPlayed: return shown.sorted { ((plays[$0.uri] ?? 0), -$0.order) > ((plays[$1.uri] ?? 0), -$1.order) }
     }
 }
 

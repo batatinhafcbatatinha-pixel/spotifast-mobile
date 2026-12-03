@@ -141,7 +141,7 @@ enum Spotify {
             let all = try await showEpisodes(collection)
             await onPage(all, all.count)
             return
-        case .history:
+        case .history, .folder, .special:
             await onPage([], 0)
             return
         }

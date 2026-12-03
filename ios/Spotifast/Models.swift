@@ -36,14 +36,16 @@ struct Status {
 /// Anything that opens a list of songs: a playlist, an album, Liked Songs,
 /// an artist, a podcast, or a list Spotifast makes (the play history).
 struct MusicList: Identifiable, Hashable {
-    enum Kind { case playlist, album, liked, artist, show, history }
+    /// `folder` is a folder made on this phone; `special` a list made on the
+    /// phone other than the history (told apart by `spotifyId`).
+    enum Kind { case playlist, album, liked, artist, show, history, folder, special }
 
     var id: String { uri }
     let spotifyId: String
     let uri: String
-    let name: String
+    var name: String
     let subtitle: String
-    let imageUrl: String?
+    var imageUrl: String?
     let kind: Kind
     /// Position in Spotify's own order.
     var order = 0
