@@ -34,13 +34,14 @@ experimental app, not affiliated with Spotify.
 ## Light where it counts
 
 Measured on a Galaxy S24 Ultra, next to the official Spotify app on the same
-phone.
+phone: cold starts with `adb shell am start -S -W` (time to the first frame,
+six runs), memory with `dumpsys meminfo` (total PSS).
 
 | | Spotifast Mobile | Official Spotify app |
 |---|---|---|
-| Storage in use | **14.2 MB** in total (10.4 MB APK), and it stays there | 182 MB app + 298 MB cache |
-| Memory | **about 120 MB** in use, library open | about 470 MB, in the background |
-| Cold start | **0.14 – 0.25 s** to the library | not measured |
+| Storage in use | **about 13 MB** in total (11.1 MB APK, about 1.2 MB kept), at most 35 MB kept | 183 MB app + 264 MB cache, plus downloads |
+| Memory | **about 145 MB** in use, library open | about 630 MB, open |
+| Cold start | **140 – 172 ms** | 218 – 378 ms |
 
 - **A small, capped cache.** Songs stream and covers stay in memory, so the
   app's storage does not grow as you listen. What it keeps is capped: Spotify's
