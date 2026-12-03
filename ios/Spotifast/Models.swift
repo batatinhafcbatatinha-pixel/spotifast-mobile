@@ -33,9 +33,10 @@ struct Status {
     }
 }
 
-/// Anything that opens a list of songs: a playlist, an album, Liked Songs.
+/// Anything that opens a list of songs: a playlist, an album, Liked Songs,
+/// an artist, a podcast, or a list Spotifast makes (the play history).
 struct MusicList: Identifiable, Hashable {
-    enum Kind { case playlist, album, liked, artist }
+    enum Kind { case playlist, album, liked, artist, show, history }
 
     var id: String { uri }
     let spotifyId: String
@@ -50,14 +51,34 @@ struct MusicList: Identifiable, Hashable {
     var total = 0
     var addedAt: String?
     var releaseDate: String?
+    /// A playlist's version (Spotify's `snapshot_id`): it changes with its songs.
+    var snapshot: String?
+    var description = ""
+    var isPublic: Bool?
+    var collaborative = false
+    /// Whether the account may add and remove songs, by Spotify's permission service.
+    var canEdit = false
+    /// For a release: `album`, `single`, `compilation` or `appears_on`.
+    var group: String?
+
+    func ownedBy(_ userId: String?) -> Bool { kind == .playlist && ownerId != nil && ownerId == userId }
+
+    /// Whether songs may be added to it or removed from it.
+    func editableBy(_ userId: String?) -> Bool {
+        switch kind {
+        case .playlist: ownedBy(userId) || collaborative || canEdit
+        case .liked: true
+        default: false
+        }
+    }
 }
 
-struct Song: Hashable {
+struct Song: Hashable, Codable {
     let uri: String
     let name: String
     let artists: String
     var album: String
-    let imageUrl: String?
+    var imageUrl: String?
     let durationMs: Int
     let playable: Bool
     var order = 0
@@ -66,6 +87,12 @@ struct Song: Hashable {
     var explicit = false
     /// 0 to 100, or -1 when Spotify leaves it out.
     var popularity = -1
+    /// Each artist's URI, in the order of `artists`.
+    var artistUris: [String] = []
+    var artistNames: [String] = []
+    var albumUri: String?
+
+    var isEpisode: Bool { uri.hasPrefix("spotify:episode:") }
 }
 
 struct SearchResults {
@@ -162,7 +189,20 @@ func parseSong(_ o: JSON, albumImage: String? = nil) -> Song? {
     song.releaseDate = album?.string("release_date") ?? o.string("release_date")
     song.explicit = o.bool("explicit")
     if let popularity = o["popularity"] as? NSNumber { song.popularity = popularity.intValue }
+    song.artistUris = o.objects("artists").compactMap { $0.string("uri") }
+    song.artistNames = o.objects("artists").map { $0.text("name") }
+    song.albumUri = album?.string("uri")
     return song
+}
+
+func parseShow(_ o: JSON) -> MusicList {
+    var c = MusicList(
+        spotifyId: o.text("id"), uri: o.text("uri"), name: o.text("name"),
+        subtitle: o.text("publisher"), imageUrl: imageUrl(o.objects("images")), kind: .show
+    )
+    c.total = o.int("total_episodes")
+    c.description = o.text("description")
+    return c
 }
 
 func parsePlaylist(_ o: JSON) -> MusicList {
@@ -174,7 +214,40 @@ func parsePlaylist(_ o: JSON) -> MusicList {
     c.ownerId = o.object("owner")?.string("id")
     // The current API counts songs under `items`; older answers say `tracks`.
     c.total = (o.object("items") ?? o.object("tracks"))?.int("total") ?? 0
+    c.snapshot = o.string("snapshot_id")
+    c.description = o.text("description")
+    c.isPublic = o["public"] as? Bool
+    c.collaborative = o.bool("collaborative")
+    c.canEdit = o.bool("can_edit")
     return c
+}
+
+/// The library's playlists: the rootlist's when the playback session could
+/// read it, since it holds every playlist shared by invitation, with the
+/// names, owners, covers and versions the Web API's list adds.
+func mergeLibrary(_ rootlist: [MusicList]?, _ web: [MusicList]) -> [MusicList] {
+    guard let rootlist, !rootlist.isEmpty else { return web }
+    let byUri = Dictionary(web.map { ($0.uri, $0) }, uniquingKeysWith: { a, _ in a })
+    var seen = Set<String>()
+    return rootlist.enumerated().compactMap { i, row in
+        guard seen.insert(row.uri).inserted else { return nil }
+        let listed = byUri[row.uri]
+        var c = MusicList(
+            spotifyId: row.spotifyId, uri: row.uri,
+            name: row.name.isEmpty ? (listed?.name ?? "") : row.name,
+            subtitle: listed.map { $0.subtitle.isEmpty ? row.subtitle : $0.subtitle } ?? (row.subtitle.isEmpty ? (row.ownerId ?? "") : row.subtitle),
+            imageUrl: row.imageUrl ?? listed?.imageUrl, kind: .playlist
+        )
+        c.order = i
+        c.ownerId = row.ownerId ?? listed?.ownerId
+        c.total = row.total > 0 ? row.total : (listed?.total ?? 0)
+        c.snapshot = row.snapshot ?? listed?.snapshot
+        c.description = row.description.isEmpty ? (listed?.description ?? "") : row.description
+        c.isPublic = row.isPublic ?? listed?.isPublic
+        c.collaborative = row.collaborative || listed?.collaborative == true
+        c.canEdit = row.canEdit || listed?.canEdit == true
+        return c
+    }
 }
 
 func parseAlbum(_ o: JSON) -> MusicList {
@@ -184,6 +257,7 @@ func parseAlbum(_ o: JSON) -> MusicList {
     )
     c.total = o.int("total_tracks")
     c.releaseDate = o.string("release_date")
+    c.group = o.string("album_group") ?? o.string("album_type")
     return c
 }
 

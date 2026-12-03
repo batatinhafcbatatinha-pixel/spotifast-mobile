@@ -16,6 +16,9 @@ char *spotifast_connect(const char *device_name);
 char *spotifast_disconnect(void);
 char *spotifast_command(const char *json);
 char *spotifast_player_state(void);
+char *spotifast_library(void);
+char *spotifast_session(const char *what, const char *uri);
+char *spotifast_forget(const char *paths);
 void spotifast_free(char *value);
 
 #endif

@@ -62,6 +62,17 @@ enum Core {
     }
 
     static func playerState() throws -> String { try call { spotifast_player_state() } }
+
+    /// Every playlist in the library over the playback session, shared ones included.
+    static func library() throws -> String { try call { spotifast_library() } }
+
+    /// `lyrics`, `radio`, `credits` or `cover` of `uri`, read over the playback session.
+    static func session(_ what: String, _ uri: String) throws -> String {
+        try call { spotifast_session(what, uri) }
+    }
+
+    /// Makes the kept answers under `paths` stale, so they are read afresh.
+    static func forget(_ paths: [String]) { _ = try? call { spotifast_forget(paths.joined(separator: ",")) } }
 }
 
 /// Runs a blocking call off the main thread.

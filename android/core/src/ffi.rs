@@ -162,3 +162,39 @@ pub unsafe extern "C" fn spotifast_command(json: *const c_char) -> *mut c_char {
 pub extern "C" fn spotifast_player_state() -> *mut c_char {
     run(|| Core::get()?.player_state())
 }
+
+/// Every playlist in the account's library, from the rootlist (the
+/// session's list, which holds the playlists shared by invitation).
+#[unsafe(no_mangle)]
+pub extern "C" fn spotifast_library() -> *mut c_char {
+    run(|| Core::get()?.library())
+}
+
+/// A read over the playback session: `lyrics`, `radio`, `credits` or
+/// `cover` of `uri`, as JSON.
+///
+/// # Safety
+/// `what` and `uri` are NUL-terminated UTF-8 strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn spotifast_session(what: *const c_char, uri: *const c_char) -> *mut c_char {
+    run(|| {
+        let what = unsafe { required(what, "what") }?;
+        let uri = unsafe { required(uri, "uri") }?;
+        Core::get()?.session_read(&what, &uri)
+    })
+}
+
+/// Makes the kept Web API answers under the comma-separated `paths` stale,
+/// after a change made elsewhere.
+///
+/// # Safety
+/// `paths` is a NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn spotifast_forget(paths: *const c_char) -> *mut c_char {
+    run(|| {
+        let paths = unsafe { required(paths, "paths") }?;
+        let paths: Vec<&str> = paths.split(',').map(str::trim).filter(|p| !p.is_empty()).collect();
+        Core::get()?.forget(&paths);
+        Ok(String::new())
+    })
+}

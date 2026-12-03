@@ -25,6 +25,17 @@ struct RootView: View {
             if let busy = app.busy, app.loginURL == nil {
                 BusyOverlay(message: busy)
             }
+            if let notice = app.notice {
+                VStack {
+                    Spacer()
+                    Text(notice)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(p.raised, in: Capsule())
+                        .padding(.bottom, 120)
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
+            }
         }
         .environment(\.palette, p)
         .fontDesign(p.design)
@@ -68,7 +79,7 @@ struct BusyOverlay: View {
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
                 Text(message)
-                Button("Cancel") { app.cancelLogin() }
+                Button("Cancel") { app.cancelBusy() }
             }
         }
     }
