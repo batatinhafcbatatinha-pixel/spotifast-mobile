@@ -97,6 +97,7 @@ jobs:
         run: cp "$BUNDLE" android/dist/attestation.sigstore.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
         with:
           name: spotifast-mobile-apk
           path: android/dist/
