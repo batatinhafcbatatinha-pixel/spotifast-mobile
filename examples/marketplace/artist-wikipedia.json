@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "example.artist-wikipedia",
+  "version": 1,
+  "name": "Artist Wikipedia",
+  "author": "Spotifast example",
+  "description": "Artist Wikipedia for native Android.",
+  "kind": "extension",
+  "action": "open_url",
+  "payload": "https://en.wikipedia.org/w/index.php?search={artist}"
+}
