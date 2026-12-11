@@ -273,7 +273,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 restoreLibrary()
                 loadLibrary()
             }
-            if (status.playbackSignedIn) connectQuietly()
+            if (status.webSignedIn) readAccount()
+            if (spotifyAppMode && status.webSignedIn) {
+                runCatching { connectSpotifyApp() }
+            } else if (status.playbackSignedIn) {
+                connectQuietly()
+            }
         }
         viewModelScope.launch {
             while (true) {
@@ -795,6 +800,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Plays Spotify's radio station seeded by [uri]: a song, an artist, an album or a playlist. */
     fun startRadio(uri: String) {
+        if (spotifyAppMode) {
+            error = text(R.string.spotify_app_no_radio)
+            return
+        }
         if (!status.playbackSignedIn) {
             error = text(R.string.set_up_playback_first)
             return
@@ -2169,7 +2178,75 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshStatus()
     }
 
+    // ----- The free mode: playing through the Spotify app -----
+
+    /** Plays through the Spotify app on the phone, for Free accounts; see [SpotifyApp]. */
+    var spotifyAppMode by mutableStateOf(SpotifyApp.active)
+        private set
+
+    /** Spotify's plan for this account: premium, free or open, once read. */
+    var accountProduct by mutableStateOf<String?>(null)
+        private set
+
+    /** The steps that let Spotifast control the Spotify app, while shown. */
+    var spotifyAppSetup by mutableStateOf(false)
+
+    /** Something can play: this phone's player is set up, or the Spotify app does it. */
+    val canPlay: Boolean get() = status.playbackSignedIn || spotifyAppMode
+
+    private suspend fun readAccount() {
+        accountProduct = runCatching { Spotify.me().optString("product").takeIf { it.isNotBlank() } }.getOrNull()
+    }
+
+    fun chooseSpotifyAppMode(on: Boolean) {
+        prefs.edit().putBoolean(SpotifyApp.PREF, on).apply()
+        SpotifyApp.active = on
+        spotifyAppMode = on
+        player = PlayerState()
+        viewModelScope.launch {
+            if (on) {
+                // Spotify's own app plays now; this phone's player stops.
+                runCatching { io { Native.command("""{"cmd":"pause"}""") } }
+                try {
+                    connectSpotifyApp()
+                    notice = Notice(text(R.string.spotify_app_on))
+                } catch (e: Exception) {
+                    failed(e)
+                    spotifyAppSetup = true
+                }
+            } else {
+                SpotifyApp.disconnect()
+                if (status.playbackSignedIn) connectQuietly()
+            }
+        }
+    }
+
+    private suspend fun connectSpotifyApp() {
+        val clientId = status.clientId ?: throw RuntimeException(text(R.string.spotify_app_no_client))
+        busy = text(R.string.spotify_app_connecting)
+        try {
+            SpotifyApp.connect(getApplication(), clientId, io.github.batatinha.spotifast.ui.REDIRECT_URI)
+        } finally {
+            busy = null
+        }
+    }
+
+    /** Connects again from the setup steps, and closes them once it works. */
+    fun retrySpotifyApp() = viewModelScope.launch {
+        try {
+            connectSpotifyApp()
+            spotifyAppSetup = false
+            notice = Notice(text(R.string.spotify_app_on))
+        } catch (e: Exception) {
+            failed(e)
+        }
+    }
+
     private suspend fun ensureConnected() {
+        if (spotifyAppMode) {
+            if (!SpotifyApp.connected) connectSpotifyApp()
+            return
+        }
         if (!player.connected) {
             busy = text(R.string.connecting_playback)
             try {
@@ -2257,6 +2334,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Spotify's context would play blocked songs, so a list with any goes song by song.
         val blocks = shown.any { blocklist.blocks(it) }
         val listed = collection.kind == Collection.Kind.Artist || collection.kind == Collection.Kind.Virtual
+        // A Free account in the Spotify app plays whole lists only, so the
+        // list itself goes, whatever the order on screen.
+        if (spotifyAppMode && !SpotifyApp.canPlayOnDemand && collection.kind != Collection.Kind.Virtual) {
+            play(collection, null, shuffle = true)
+            return
+        }
         if (songSort == SongSort.Default && !songFilter.active && !blocks && !listed) {
             play(collection, index?.let { shown.getOrNull(it) }, shuffle)
             return
@@ -2266,7 +2349,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Plays [shown] as a list of songs, in the order on screen, from [index]. */
     private fun playList(shown: List<Song>, index: Int?, shuffle: Boolean = false) {
-        if (!status.playbackSignedIn) {
+        if (!canPlay) {
             error = text(R.string.set_up_playback_first)
             return
         }
@@ -2291,7 +2374,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Plays [song] within [collection], or on its own when there is none. */
     fun play(collection: Collection?, song: Song?, shuffle: Boolean = false) {
-        if (!status.playbackSignedIn) {
+        if (!canPlay) {
             error = text(R.string.set_up_playback_first)
             return
         }

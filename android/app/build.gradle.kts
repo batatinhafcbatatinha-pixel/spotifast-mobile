@@ -109,6 +109,11 @@ dependencies {
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2")
+    // Spotify's App Remote SDK (Apache 2.0, from github.com/spotify/android-sdk):
+    // the free mode controls the Spotify app on the phone with it. It is not
+    // published to Maven, so the release is kept in libs/; Gson is its JSON mapper.
+    implementation(files("libs/spotify-app-remote-release-0.8.0.aar"))
+    implementation("com.google.code.gson:gson:2.11.0")
 
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in local unit tests; this is the real one.

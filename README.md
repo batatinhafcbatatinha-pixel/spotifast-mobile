@@ -29,7 +29,9 @@ A native client for Android, and for iPhone in preview, with a Rust core.</p>
 </p>
 
 **Playback needs Spotify Premium.** Spotifast Mobile is an unofficial,
-experimental app, not affiliated with Spotify.
+experimental app, not affiliated with Spotify. With a Free account, the
+[free mode](docs/free-mode.md) controls the Spotify app on the phone instead:
+the Spotify app plays, with its ads and Free's limits.
 
 ## Light where it counts
 

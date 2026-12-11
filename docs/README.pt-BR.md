@@ -29,7 +29,9 @@ Um cliente nativo para Android, e para iPhone em prévia, com núcleo em Rust.</
 </p>
 
 **A reprodução exige Spotify Premium.** O Spotifast Mobile é um app não oficial e
-experimental, sem afiliação com o Spotify.
+experimental, sem afiliação com o Spotify. Com uma conta grátis, o
+[modo grátis](free-mode.md) controla o app do Spotify no celular: o app do
+Spotify toca, com os anúncios e os limites da conta grátis.
 
 ## Leve onde importa
 

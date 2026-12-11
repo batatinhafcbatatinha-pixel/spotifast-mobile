@@ -46,11 +46,15 @@ class NativePlayer(private val context: Context) : SimpleBasePlayer(Looper.getMa
                 // Every report, changed or not: listening time is counted
                 // between them, in the background too.
                 if (json != null) runCatching { PlayLog.observe(PlayerState.parse(json)) }
-                if (json != null && json != lastJson) {
+                // In the free mode the Spotify app plays and holds the audio
+                // focus, notification and lock screen itself: taking focus
+                // here would pause it, so this player stays idle.
+                val shown = if (SpotifyApp.active) "{}" else json
+                if (shown != null && shown != lastJson) {
                     handler.post {
-                        lastJson = json
-                        current = PlayerState.parse(json)
-                        PlayerWidget.render(context, current)
+                        lastJson = shown
+                        current = PlayerState.parse(shown)
+                        if (!SpotifyApp.active) PlayerWidget.render(context, current)
                         followPlayback()
                         invalidateState()
                     }

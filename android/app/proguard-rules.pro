@@ -8,3 +8,10 @@
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 -dontwarn javax.swing.**
+
+# Spotify's App Remote SDK maps its messages to these classes by reflection
+# (its own rules keep most of them; these cover the rest).
+-keep class com.spotify.protocol.** { *; }
+-keep class com.spotify.android.appremote.** { *; }
+-dontwarn com.spotify.**
+-dontwarn com.fasterxml.jackson.**
