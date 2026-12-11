@@ -95,3 +95,9 @@ Made something you like? Share it with others in the
 [community themes](themes/) folder: add your `.json` file there in a pull
 request, with a screenshot in the pull request description. Anyone can then
 open the file on GitHub, tap **Copy raw file**, and paste it into the app.
+
+## Marketplace packages
+
+To distribute a theme through the Android marketplace, follow the
+[package guide](docs/marketplace-themes.md). Existing plain theme files still
+import through the Theme dialog.

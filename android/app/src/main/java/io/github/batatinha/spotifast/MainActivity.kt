@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            SpotifastTheme(vm.appearance, vm.accent, vm.cover, vm.customTheme?.palette) {
+            SpotifastTheme(vm.appearance, vm.accent, vm.cover, vm.customTheme?.palette,
+                vm.marketPackages.filter { it.kind == "snippet" && it.id in vm.activeSnippets }) {
                 SpotifastRoot(vm)
             }
         }

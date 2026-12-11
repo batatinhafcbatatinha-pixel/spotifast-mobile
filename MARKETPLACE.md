@@ -9,6 +9,7 @@ This first catalogue is bundled and works offline. Community packages are
 shared as JSON files and added with **Import file**. Review the author,
 description and action before installing. These fields are supplied by the
 author, not verified identities. Importing an existing ID replaces that package.
+An updated snippet is disabled until you enable it again.
 There is no remote registry, automatic download or automatic update.
 
 - **Ocean:** a native colour theme.

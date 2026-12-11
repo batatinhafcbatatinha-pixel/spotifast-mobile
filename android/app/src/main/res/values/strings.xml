@@ -461,4 +461,25 @@
     <string name="import_waiting">Found the songs for \u201c%1$s\u201d. Spotify won\'t let apps make playlists until %2$s: it will be made then, on its own.</string>
     <string name="saved_in_file">Saved in the song\'s file.</string>
     <string name="file_not_saved">Shown in Spotifast, but not saved in the file: %1$s</string>
+    <string name="marketplace">Marketplace</string>
+    <string name="market_invalid">Cannot read this package.</string>
+    <string name="market_install">Install</string>
+    <string name="market_review">Nothing runs on installation. Review the author and action before installing. Importing the same ID replaces its installed version.</string>
+    <string name="market_search">Search packages</string>
+    <string name="market_intro">Community packages for native Spotifast. Examples are off by default. Import a package JSON to add your own.</string>
+    <string name="market_all">All</string>
+    <string name="market_themes">Themes</string>
+    <string name="market_extensions">Extensions</string>
+    <string name="market_snippets">CSS snippets</string>
+    <string name="market_installed">Installed</string>
+    <string name="market_empty">No packages found.</string>
+    <string name="market_palette_permission">Action: copy current palette to clipboard.</string>
+    <string name="market_copy_permission">Action: read current title and artist, write to clipboard.</string>
+    <string name="market_no_track">Play a song before running this extension.</string>
+    <string name="market_copied">Copied.</string>
+    <string name="market_run">Run</string>
+    <string name="market_apply">Apply theme</string>
+    <string name="market_disable">Disable</string>
+    <string name="market_enable">Enable</string>
+    <string name="market_remove">Uninstall</string>
 </resources>

@@ -346,6 +346,7 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
 private fun LibraryScreen(vm: AppViewModel) {
     var menu by remember { mutableStateOf(false) }
     var themes by remember { mutableStateOf(false) }
+    var marketplace by remember { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(vm.libraryText.isNotEmpty()) }
     var creating by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -362,6 +363,7 @@ private fun LibraryScreen(vm: AppViewModel) {
         if (uri != null) vm.exportLibrary(uri)
     }
     if (themes) ThemeDialog(vm) { themes = false }
+    if (marketplace) MarketplaceDialog(vm) { marketplace = false }
     if (creating) {
         PlaylistFormDialog(
             title = stringResource(R.string.new_playlist),
@@ -466,6 +468,7 @@ private fun LibraryScreen(vm: AppViewModel) {
                         onClick = { menu = false; vm.transfer() },
                     )
                     DropdownMenuItem(text = { Text(stringResource(R.string.theme)) }, onClick = { menu = false; themes = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.marketplace)) }, onClick = { menu = false; marketplace = true })
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.shuffle_library)) },
                         onClick = { menu = false; vm.shuffleTogether(emptyList()) },

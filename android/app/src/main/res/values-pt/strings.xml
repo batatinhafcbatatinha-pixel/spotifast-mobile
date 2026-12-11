@@ -432,4 +432,25 @@
     <string name="import_waiting">As músicas de “%1$s” foram encontradas. O Spotify só deixa criar playlists a partir de %2$s: ela vai ser criada sozinha nessa hora.</string>
     <string name="saved_in_file">Gravado no arquivo da música.</string>
     <string name="file_not_saved">Aparece no Spotifast, mas não deu para gravar no arquivo: %1$s</string>
+    <string name="marketplace">Marketplace</string>
+    <string name="market_invalid">Não foi possível ler este pacote.</string>
+    <string name="market_install">Instalar</string>
+    <string name="market_review">Nada é executado na instalação. Confira o autor e a ação. Importar o mesmo ID substitui a versão instalada.</string>
+    <string name="market_search">Buscar pacotes</string>
+    <string name="market_intro">Pacotes para o Spotifast nativo. Exemplos desativados por padrão. Importe um JSON para adicionar o seu.</string>
+    <string name="market_all">Todos</string>
+    <string name="market_themes">Temas</string>
+    <string name="market_extensions">Extensões</string>
+    <string name="market_snippets">Snippets CSS</string>
+    <string name="market_installed">Instalados</string>
+    <string name="market_empty">Nenhum pacote encontrado.</string>
+    <string name="market_palette_permission">Ação: copiar a paleta atual.</string>
+    <string name="market_copy_permission">Ação: ler título e artista atuais, copiar para área de transferência.</string>
+    <string name="market_no_track">Toque uma música antes de executar esta extensão.</string>
+    <string name="market_copied">Copiado.</string>
+    <string name="market_run">Executar</string>
+    <string name="market_apply">Aplicar tema</string>
+    <string name="market_disable">Desativar</string>
+    <string name="market_enable">Ativar</string>
+    <string name="market_remove">Desinstalar</string>
 </resources>

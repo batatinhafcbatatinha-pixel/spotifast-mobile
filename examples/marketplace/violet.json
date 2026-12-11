@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "example.violet",
+  "version": 1,
+  "name": "Violet",
+  "author": "Spotifast example",
+  "description": "A dark theme with a violet accent.",
+  "kind": "theme",
+  "payload": "{\"name\":\"Violet\",\"dark\":true,\"accent\":\"#CBA6F7\"}"
+}

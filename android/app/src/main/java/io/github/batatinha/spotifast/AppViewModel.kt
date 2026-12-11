@@ -114,6 +114,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- Themes people make (THEMES.md) -----
 
+    var marketPackages by mutableStateOf(MarketPackage.restore(prefs.getString("market_packages", null)))
+        private set
+    var activeSnippets by mutableStateOf(prefs.getStringSet("market_snippets", emptySet())!!.toSet())
+        private set
+
+    fun installPackage(p: MarketPackage) {
+        require(marketPackages.size < 100 || marketPackages.any { it.id == p.id }) { "Remove a package before installing more." }
+        // An imported update must not silently change an enabled snippet.
+        if (p.id in activeSnippets) toggleSnippet(p.id)
+        marketPackages = marketPackages.filterNot { it.id == p.id } + p
+        prefs.edit().putString("market_packages", JSONArray().apply {
+            marketPackages.forEach { put(it.json()) }
+        }.toString()).apply()
+    }
+
+    fun toggleSnippet(id: String) {
+        activeSnippets = if (id in activeSnippets) activeSnippets - id else activeSnippets + id
+        prefs.edit().putStringSet("market_snippets", activeSnippets).apply()
+    }
+
+    fun uninstallPackage(id: String) {
+        if (id in activeSnippets) toggleSnippet(id)
+        marketPackages = marketPackages.filterNot { it.id == id }
+        prefs.edit().putString("market_packages", JSONArray().apply {
+            marketPackages.forEach { put(it.json()) }
+        }.toString()).apply()
+    }
+
     var customThemes by mutableStateOf(io.github.batatinha.spotifast.ui.CustomTheme.listFrom(prefs.getString("custom_themes", null)))
         private set
 
