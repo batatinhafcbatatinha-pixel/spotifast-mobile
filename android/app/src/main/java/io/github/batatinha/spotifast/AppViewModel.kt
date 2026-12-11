@@ -40,6 +40,11 @@ data class Notice(
 /** Player reads after a command, 100 ms apart. */
 private const val FAST_POLLS = 20
 
+/** Feature Shuffle: songs averaged, search rounds and songs in the new playlist. */
+private const val FEATURE_SOURCE_MAX = 500
+private const val FEATURE_ROUNDS = 10
+private const val FEATURE_SONGS = 20
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf(Status())
         private set
@@ -121,8 +126,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun installPackage(p: MarketPackage) {
         require(marketPackages.size < 100 || marketPackages.any { it.id == p.id }) { "Remove a package before installing more." }
-        // An imported update must not silently change an enabled snippet.
+        // An imported update must not silently change an enabled snippet or extension.
         if (p.id in activeSnippets) toggleSnippet(p.id)
+        if (p.id in enabledExtensions) storeExtensions(enabledExtensions - p.id)
         marketPackages = marketPackages.filterNot { it.id == p.id } + p
         prefs.edit().putString("market_packages", JSONArray().apply {
             marketPackages.forEach { put(it.json()) }
@@ -132,6 +138,167 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleSnippet(id: String) {
         activeSnippets = if (id in activeSnippets) activeSnippets - id else activeSnippets + id
         prefs.edit().putStringSet("market_snippets", activeSnippets).apply()
+    }
+
+    // ----- Marketplace extensions (MarketExtensions.kt): off until switched on -----
+
+    var enabledExtensions by mutableStateOf(prefs.getStringSet("market_extensions", emptySet())!!.toSet())
+        private set
+
+    /** Installed extensions that are switched on. The menus read this, so a switch applies at once. */
+    val activeExtensions: List<MarketPackage>
+        get() = marketPackages.filter { it.kind == "extension" && it.id in enabledExtensions }
+
+    private fun storeExtensions(ids: Set<String>) {
+        enabledExtensions = ids
+        prefs.edit().putStringSet("market_extensions", ids).apply()
+    }
+
+    /** Switches an extension on or off, installing a bundled one first, and says where it now is. */
+    fun setExtensionEnabled(p: MarketPackage, on: Boolean) {
+        if (on && marketPackages.none { it.id == p.id }) installPackage(p)
+        storeExtensions(if (on) enabledExtensions + p.id else enabledExtensions - p.id)
+        notice = Notice(when {
+            !on -> text(R.string.market_switched_off, p.name)
+            !MarketExtensions.appliesLive(p.action) -> text(R.string.market_restart, p.name)
+            p.action == "adblock" -> text(R.string.market_adblock_on)
+            else -> when (MarketExtensions.place(p.action)) {
+                MarketExtensions.Place.SongMenu -> text(R.string.market_on_song_menu, p.name)
+                MarketExtensions.Place.PlaylistMenu -> text(R.string.market_on_playlist_menu, p.name)
+                MarketExtensions.Place.LibraryMenu -> text(R.string.market_on_library_menu, p.name)
+                MarketExtensions.Place.Nowhere -> text(R.string.market_switched_on, p.name)
+            }
+        })
+    }
+
+    /** The song whose note (Writeify) is open, or null. */
+    var noting by mutableStateOf<NoteTarget?>(null)
+
+    /** Song Stats being shown, or null. */
+    var songStats by mutableStateOf<SongStatsView?>(null)
+
+    /** Whether Phrase to Playlist's phrase is being asked for. */
+    var phrasing by mutableStateOf(false)
+
+    fun showSongStats(uri: String, title: String) = viewModelScope.launch {
+        if (!uri.startsWith("spotify:track:")) return@launch
+        val id = uri.removePrefix("spotify:track:")
+        val shown = SongStatsView(uri, title)
+        songStats = shown
+        val song = try { Spotify.track(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+        var problem: String? = null
+        val features = try {
+            AudioFeatures.parse(Spotify.audioFeatures(listOf(id)).firstOrNull())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = if (e.message?.contains("Too many requests") == true) readable(e.message!!) else text(R.string.market_no_audio_features)
+            null
+        }
+        if (features == null && problem == null) problem = text(R.string.market_no_audio_features)
+        if (songStats === shown) songStats = shown.copy(song = song, features = features, problem = problem, loading = false)
+    }
+
+    /**
+     * Feature Shuffle: averages the audio features of [list], then searches
+     * Spotify for other songs close to that average and makes a private
+     * playlist of them, as the original does.
+     */
+    fun featureShuffle(source: Collection, list: List<Song>) = viewModelScope.launch {
+        busyJob = coroutineContext[Job]
+        try {
+            busy = text(R.string.market_reading_features)
+            val ids = list.map { it.uri }.filter { it.startsWith("spotify:track:") }
+                .map { it.removePrefix("spotify:track:") }.distinct().take(FEATURE_SOURCE_MAX)
+            val target = try {
+                FeatureTarget.average(Spotify.audioFeatures(ids))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e.message?.contains("Too many requests") == true) throw e
+                null
+            }
+            if (target == null) {
+                error = text(R.string.market_no_audio_features)
+                return@launch
+            }
+            val seen = list.map { it.uri }.toMutableSet()
+            val found = mutableListOf<String>()
+            val random = java.util.Random()
+            for (round in 0 until FEATURE_ROUNDS) {
+                if (found.size >= FEATURE_SONGS) break
+                busy = text(R.string.market_finding_songs, found.size, FEATURE_SONGS)
+                ensureActive()
+                val letters = (0..random.nextInt(2)).map { 'a' + random.nextInt(26) }.joinToString("")
+                val candidates = Spotify.searchSongs(letters, 50, random.nextInt(500))
+                    .filter { it.playable && it.uri.startsWith("spotify:track:") && seen.add(it.uri) }
+                if (candidates.isEmpty()) continue
+                val features = Spotify.audioFeatures(candidates.map { it.uri.removePrefix("spotify:track:") })
+                candidates.zip(features).filter { target.matches(it.second) }.forEach {
+                    if (found.size < FEATURE_SONGS) found += it.first.uri
+                }
+            }
+            busy = null
+            if (found.isEmpty()) {
+                notice = Notice(text(R.string.nothing_found))
+                return@launch
+            }
+            val created = makePlaylist("Feature Shuffle: ${source.name}".take(100),
+                text(R.string.market_feature_shuffle_description, source.name).take(300), false, found)
+            notice = Notice(text(R.string.market_playlist_made, created.name, found.size))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed(e)
+        } finally {
+            busy = null
+        }
+    }
+
+    /**
+     * Phrase to Playlist: for each word, the first song Spotify finds whose
+     * title is that word; a private playlist of them in the phrase's order.
+     */
+    fun phraseToPlaylist(phrase: String) = viewModelScope.launch {
+        val words = PhrasePlaylist.words(phrase)
+        if (words.isEmpty()) return@launch
+        busyJob = coroutineContext[Job]
+        try {
+            val cache = mutableMapOf<String, String?>()
+            val uris = mutableListOf<String>()
+            var missing = 0
+            words.forEachIndexed { i, word ->
+                busy = text(R.string.market_spelling, i + 1, words.size)
+                ensureActive()
+                val uri = if (word in cache) cache[word] else {
+                    val match = try {
+                        Spotify.searchSongs(word, 15).firstOrNull { it.playable && PhrasePlaylist.same(word, it.name) }?.uri
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (e.message?.contains("Too many requests") == true) throw e
+                        null
+                    }
+                    cache[word] = match
+                    match
+                }
+                if (uri == null) missing++ else uris += uri
+            }
+            busy = null
+            if (uris.isEmpty()) {
+                notice = Notice(text(R.string.nothing_found))
+                return@launch
+            }
+            val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+            val created = makePlaylist("Phrase to Playlist - $date", phrase.trim().take(300), false, uris)
+            notice = Notice(text(R.string.market_phrase_made, created.name, missing))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed(e)
+        } finally {
+            busy = null
+        }
     }
 
     /** Private notes on songs (Writeify), keyed by song URI. */
@@ -145,6 +312,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun uninstallPackage(id: String) {
         if (id in activeSnippets) toggleSnippet(id)
+        if (id in enabledExtensions) storeExtensions(enabledExtensions - id)
         marketPackages = marketPackages.filterNot { it.id == id }
         prefs.edit().putString("market_packages", JSONArray().apply {
             marketPackages.forEach { put(it.json()) }

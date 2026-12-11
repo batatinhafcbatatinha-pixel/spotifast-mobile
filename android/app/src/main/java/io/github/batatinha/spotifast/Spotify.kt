@@ -402,6 +402,26 @@ object Spotify {
         return Triple(o.optString("snapshot_id"), o.optString("name"), total)
     }
 
+    /** One song with its popularity, release date and artists. */
+    suspend fun track(id: String): Song? = parseSong(get("/tracks/$id"))
+
+    /**
+     * Audio features (Song Stats, Feature Shuffle), in the order of [ids], null
+     * where Spotify has none. Spotify refuses these to apps created since
+     * November 2024; the refusal is thrown like any other.
+     */
+    suspend fun audioFeatures(ids: List<String>): List<JSONObject?> = ids.chunked(100).flatMap { batch ->
+        val a = get("/audio-features?ids=${batch.joinToString(",")}").optJSONArray("audio_features")
+        batch.indices.map { i -> a?.optJSONObject(i) }
+    }
+
+    /** One page of songs for a search, starting at [offset]. */
+    suspend fun searchSongs(query: String, limit: Int, offset: Int = 0): List<Song> {
+        val q = URLEncoder.encode(query, "UTF-8")
+        return get("/search?q=$q&type=track&limit=$limit&offset=$offset").optJSONObject("tracks")
+            ?.optJSONArray("items").objects().mapNotNull { parseSong(it) }
+    }
+
     /** The best match in Spotify for a title and artist, or null. */
     suspend fun findTrack(title: String, artist: String): String? {
         val query = buildString {

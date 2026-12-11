@@ -25,7 +25,15 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.batatinha.spotifast.AppViewModel
 import io.github.batatinha.spotifast.MarketPackage
-import io.github.batatinha.spotifast.NowPlaying
+import io.github.batatinha.spotifast.MarketExtensions
+import io.github.batatinha.spotifast.NoteTarget
+import io.github.batatinha.spotifast.Notice
+import io.github.batatinha.spotifast.Song
+import io.github.batatinha.spotifast.Collection
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.ui.platform.ClipboardManager
+import android.content.Context
 import io.github.batatinha.spotifast.R
 import io.github.batatinha.spotifast.SpicetifyColors
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +51,6 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var kind by rememberSaveable { mutableStateOf("all") }
     var installedOnly by rememberSaveable { mutableStateOf(false) }
     var pending by remember { mutableStateOf<List<MarketPackage>>(emptyList()) }
-    var noting by remember { mutableStateOf<NowPlaying?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     fun failure(e: Throwable) {
@@ -99,23 +106,6 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             }) { Text(stringResource(R.string.market_install)) } },
             dismissButton = { TextButton(onClick = { pending = emptyList() }) { Text(stringResource(R.string.cancel)) } })
     }
-    noting?.let { track ->
-        var note by remember(track.uri) { mutableStateOf(vm.songNotes[track.uri].orEmpty()) }
-        AlertDialog(onDismissRequest = { noting = null },
-            title = { Text(stringResource(R.string.market_notes_title, track.title)) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(track.artists, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(note, { if (it.length <= io.github.batatinha.spotifast.SongNotes.MAX_NOTE) note = it },
-                    label = { Text(stringResource(R.string.market_notes_hint)) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
-            } },
-            confirmButton = { TextButton(onClick = {
-                vm.setSongNote(track.uri, note)
-                message = context.getString(R.string.market_saved)
-                noting = null
-            }) { Text(stringResource(R.string.save)) } },
-            dismissButton = { TextButton(onClick = { noting = null }) { Text(stringResource(R.string.cancel)) } })
-    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,45 +155,40 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                         "export_theme" -> stringResource(R.string.market_palette_permission)
                                         "export_color_ini" -> stringResource(R.string.market_ini_permission)
                                         "notes" -> stringResource(R.string.market_notes_permission)
+                                        "song_stats" -> stringResource(R.string.market_stats_permission)
+                                        "feature_shuffle" -> stringResource(R.string.market_feature_permission)
+                                        "phrase_playlist" -> stringResource(R.string.market_phrase_permission)
+                                        "adblock" -> stringResource(R.string.market_adblock_permission)
                                         else -> stringResource(R.string.market_copy_permission)
                                     }, style = MaterialTheme.typography.bodySmall)
+                                if (p.kind == "extension") placeText(p.action)?.let {
+                                    Text(stringResource(it), style = MaterialTheme.typography.bodySmall)
+                                }
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                    if (!installed) {
+                                    if (p.kind == "extension") {
+                                        // Extensions are off until switched on; the switch applies at once.
+                                        val on = installed && p.id in vm.enabledExtensions
+                                        TextButton(onClick = { vm.setExtensionEnabled(p, !on); message = vm.notice?.text }) {
+                                            Text(stringResource(if (on) R.string.market_disable else R.string.market_enable))
+                                        }
+                                        if (on && p.action !in setOf("feature_shuffle", "adblock")) TextButton(onClick = {
+                                            try {
+                                                val track = vm.player.track?.let { NoteTarget(it.uri, it.title, it.artists) }
+                                                runExtension(vm, p, context, clipboard, palette, track)?.let { message = it }
+                                            } catch (e: Exception) { failure(e) }
+                                        }) { Text(stringResource(R.string.market_run)) }
+                                    } else if (!installed) {
                                         TextButton(onClick = { pending = listOf(p) }) { Text(stringResource(R.string.market_install)) }
                                     } else {
                                         TextButton(onClick = {
-                                            try {
-                                                when (p.kind) {
-                                                    "theme" -> message = vm.importTheme(p.payload)
-                                                    "snippet" -> vm.toggleSnippet(p.id)
-                                                    "extension" -> {
-                                                        val track = vm.player.track
-                                                        when (p.action) {
-                                                            "export_theme" -> clipboard.setText(AnnotatedString(palette.toJson("My theme").toString(2)))
-                                                            "export_color_ini" -> clipboard.setText(AnnotatedString(SpicetifyColors.toIni(palette, p.payload)))
-                                                            "notes" -> {
-                                                                check(track != null) { context.getString(R.string.market_no_track) }
-                                                                noting = track
-                                                            }
-                                                            "open_url" -> {
-                                                                check(track != null) { context.getString(R.string.market_no_track) }
-                                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.render(track.title, track.artists))))
-                                                            }
-                                                            else -> {
-                                                                check(track != null) { context.getString(R.string.market_no_track) }
-                                                                clipboard.setText(AnnotatedString(p.render(track.title, track.artists)))
-                                                            }
-                                                        }
-                                                        if (p.action != "open_url" && p.action != "notes") message = context.getString(R.string.market_copied)
-                                                    }
-                                                }
-                                            } catch (e: Exception) { failure(e) }
+                                            if (p.kind == "theme") message = vm.importTheme(p.payload) else vm.toggleSnippet(p.id)
                                         }) { Text(stringResource(when {
-                                            p.kind == "extension" -> R.string.market_run
                                             p.kind == "theme" -> R.string.market_apply
                                             p.id in vm.activeSnippets -> R.string.market_disable
                                             else -> R.string.market_enable
                                         })) }
+                                    }
+                                    if (installed) {
                                         TextButton(onClick = { vm.uninstallPackage(p.id) }) { Text(stringResource(R.string.market_remove)) }
                                         TextButton(onClick = {
                                             clipboard.setText(AnnotatedString(p.json().toString(2)))
@@ -217,5 +202,163 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Where a switched-on extension shows, as said on its card. */
+private fun placeText(action: String): Int? = when (MarketExtensions.place(action)) {
+    MarketExtensions.Place.SongMenu -> R.string.market_place_song
+    MarketExtensions.Place.PlaylistMenu -> R.string.market_place_playlist
+    MarketExtensions.Place.LibraryMenu -> R.string.market_place_library
+    MarketExtensions.Place.Nowhere -> null
+}
+
+/**
+ * Runs an extension on [song] (null when there is none) and returns what to
+ * say, or null when it opens something instead. Throws when it needs a song.
+ */
+internal fun runExtension(vm: AppViewModel, p: MarketPackage, context: Context, clipboard: ClipboardManager,
+                          palette: Palette, song: NoteTarget?): String? {
+    fun needSong(): NoteTarget = song ?: error(context.getString(R.string.market_no_track))
+    val copied = context.getString(R.string.market_copied)
+    return when (p.action) {
+        "export_theme" -> { clipboard.setText(AnnotatedString(palette.toJson("My theme").toString(2))); copied }
+        "export_color_ini" -> { clipboard.setText(AnnotatedString(SpicetifyColors.toIni(palette, p.payload))); copied }
+        "phrase_playlist" -> { vm.phrasing = true; null }
+        "adblock" -> context.getString(R.string.market_adblock_on)
+        "feature_shuffle" -> context.getString(R.string.market_place_playlist)
+        "notes" -> { vm.noting = needSong(); null }
+        "song_stats" -> { val s = needSong(); vm.showSongStats(s.uri, s.title); null }
+        "open_url" -> {
+            val s = needSong()
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.render(s.title, s.artists))))
+            null
+        }
+        else -> { val s = needSong(); clipboard.setText(AnnotatedString(p.render(s.title, s.artists))); copied }
+    }
+}
+
+/** Switched-on extensions that act on a song, in that song's menu. */
+@Composable
+fun ExtensionSongItems(vm: AppViewModel, song: Song, close: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val palette = LocalPalette.current
+    vm.activeExtensions.filter { MarketExtensions.place(it.action) == MarketExtensions.Place.SongMenu }.forEach { p ->
+        if (p.action == "song_stats" && !song.uri.startsWith("spotify:track:")) return@forEach
+        DropdownMenuItem(
+            text = { Text(p.name) },
+            leadingIcon = { Icon(Icons.Default.Extension, null) },
+            onClick = {
+                close()
+                try {
+                    runExtension(vm, p, context, clipboard, palette, NoteTarget(song.uri, song.name, song.artists))
+                        ?.let { vm.notice = Notice(it) }
+                } catch (e: Exception) {
+                    vm.notice = Notice(e.message ?: context.getString(R.string.market_invalid))
+                }
+            },
+        )
+    }
+}
+
+/** Switched-on extensions that act on a playlist's songs (Feature Shuffle). */
+@Composable
+fun ExtensionPlaylistItems(vm: AppViewModel, collection: Collection, songs: List<Song>, close: () -> Unit) {
+    vm.activeExtensions.filter { MarketExtensions.place(it.action) == MarketExtensions.Place.PlaylistMenu }.forEach { p ->
+        DropdownMenuItem(
+            text = { Text(p.name) },
+            leadingIcon = { Icon(Icons.Default.Extension, null) },
+            enabled = songs.isNotEmpty(),
+            onClick = { close(); vm.featureShuffle(collection, songs) },
+        )
+    }
+}
+
+/** Switched-on extensions that need no song (Format colors, Phrase to Playlist), in Library's menu. */
+@Composable
+fun ExtensionLibraryItems(vm: AppViewModel, close: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val palette = LocalPalette.current
+    vm.activeExtensions.filter { MarketExtensions.place(it.action) == MarketExtensions.Place.LibraryMenu }.forEach { p ->
+        DropdownMenuItem(
+            text = { Text(p.name) },
+            leadingIcon = { Icon(Icons.Default.Extension, null) },
+            onClick = {
+                close()
+                runExtension(vm, p, context, clipboard, palette, null)?.let { vm.notice = Notice(it) }
+            },
+        )
+    }
+}
+
+/** The windows extensions open: a song's note, Song Stats, and Phrase to Playlist's phrase. */
+@Composable
+fun MarketDialogs(vm: AppViewModel) {
+    vm.noting?.let { target ->
+        var note by remember(target.uri) { mutableStateOf(vm.songNotes[target.uri].orEmpty()) }
+        val saved = stringResource(R.string.market_saved)
+        AlertDialog(onDismissRequest = { vm.noting = null },
+            title = { Text(stringResource(R.string.market_notes_title, target.title)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(target.artists, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(note, { if (it.length <= io.github.batatinha.spotifast.SongNotes.MAX_NOTE) note = it },
+                    label = { Text(stringResource(R.string.market_notes_hint)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
+            } },
+            confirmButton = { TextButton(onClick = {
+                vm.setSongNote(target.uri, note)
+                vm.noting = null
+                vm.notice = Notice(saved)
+            }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { vm.noting = null }) { Text(stringResource(R.string.cancel)) } })
+    }
+    vm.songStats?.let { stats ->
+        AlertDialog(onDismissRequest = { vm.songStats = null },
+            title = { Text(stringResource(R.string.market_song_stats)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stats.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (stats.loading) CircularProgressIndicator()
+                stats.song?.let { song ->
+                    if (song.popularity >= 0) StatRow(R.string.market_stat_popularity, "${song.popularity}/100")
+                    song.releaseDate?.let { StatRow(R.string.market_stat_released, it) }
+                }
+                stats.features?.let { f ->
+                    f.key?.let { StatRow(R.string.market_stat_key, "$it " + stringResource(if (f.major) R.string.market_major else R.string.market_minor)) }
+                    StatRow(R.string.market_stat_tempo, "${f.tempo} BPM")
+                    StatRow(R.string.market_stat_time_signature, "${f.timeSignature}/4")
+                    StatRow(R.string.market_stat_loudness, "${f.loudness} dB")
+                    StatRow(R.string.market_stat_danceability, "${f.danceability}%")
+                    StatRow(R.string.market_stat_energy, "${f.energy}%")
+                    StatRow(R.string.market_stat_valence, "${f.valence}%")
+                    StatRow(R.string.market_stat_acousticness, "${f.acousticness}%")
+                    StatRow(R.string.market_stat_instrumentalness, "${f.instrumentalness}%")
+                    StatRow(R.string.market_stat_liveness, "${f.liveness}%")
+                    StatRow(R.string.market_stat_speechiness, "${f.speechiness}%")
+                }
+                stats.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            } },
+            confirmButton = { TextButton(onClick = { vm.songStats = null }) { Text(stringResource(R.string.close)) } })
+    }
+    if (vm.phrasing) {
+        var phrase by rememberSaveable { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { vm.phrasing = false },
+            title = { Text(stringResource(R.string.market_phrase_title)) },
+            text = { OutlinedTextField(phrase, { if (it.length <= 300) phrase = it },
+                label = { Text(stringResource(R.string.market_phrase_hint)) }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(enabled = phrase.isNotBlank(), onClick = {
+                vm.phrasing = false
+                vm.phraseToPlaylist(phrase)
+            }) { Text(stringResource(R.string.market_phrase_create)) } },
+            dismissButton = { TextButton(onClick = { vm.phrasing = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+}
+
+@Composable
+private fun StatRow(label: Int, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(stringResource(label))
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

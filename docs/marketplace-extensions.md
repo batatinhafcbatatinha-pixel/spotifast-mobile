@@ -1,10 +1,14 @@
 # Creating a Spotifast extension
 
-An extension is a declarative JSON package describing an action the native
-Android app performs when the user presses **Run**. No JavaScript executes.
+An extension is a declarative JSON package naming an action the native
+Android app performs. It is off until the user presses **Enable**; then it
+appears at once in a song's menu, a playlist's menu or Library → ⋮, depending
+on the action, and **Run** in the marketplace runs it on the playing song.
+No JavaScript executes.
 Start with this file, save it as `now-playing.json`, then use
-**Library → ⋮ → Marketplace → Import file**. Review and install it, play a
-song, and press Run. The result is copied to the clipboard.
+**Library → ⋮ → Marketplace → Import file**. Review and install it, press
+Enable, play a song, and press Run, or pick it from any song's menu. The
+result is copied to the clipboard.
 
 ```json
 {
@@ -36,6 +40,10 @@ including its action; the app asks the user to review it each time.
 | `export_theme` | Nonempty description, such as `Current theme` | Copies the effective palette as native theme JSON |
 | `export_color_ini` | A section name, up to 40 characters without `[`, `]`, `=`, `;` or line breaks | Copies the effective palette as a Spicetify `color.ini` section |
 | `notes` | Nonempty label, such as `Song notes` | Opens a private note on the current song, kept on the phone; requires a current song |
+| `song_stats` | Nonempty label | Shows the song's popularity and audio features |
+| `feature_shuffle` | Nonempty label | From a playlist's menu, makes a private playlist of songs with similar audio features |
+| `phrase_playlist` | Nonempty label | Asks for a phrase and makes a private playlist that spells it |
+| `adblock` | Nonempty label | Nothing; says there are no ads to block |
 
 For a Wikipedia-style extension, set `action` to `open_url` and `payload` to
 `https://en.wikipedia.org/w/index.php?search={artist}`. Substituted values are

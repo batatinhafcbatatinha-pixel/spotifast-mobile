@@ -187,6 +187,7 @@ fun SpotifastRoot(vm: AppViewModel) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Box(Modifier.fillMaxSize()) {
         CreditsDialog(vm)
+        MarketDialogs(vm)
         when {
             !vm.status.webSignedIn -> SetupScreen(vm)
             vm.showNowPlaying -> NowPlayingScreen(vm)
@@ -469,6 +470,7 @@ private fun LibraryScreen(vm: AppViewModel) {
                     )
                     DropdownMenuItem(text = { Text(stringResource(R.string.theme)) }, onClick = { menu = false; themes = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.marketplace)) }, onClick = { menu = false; marketplace = true })
+                    ExtensionLibraryItems(vm) { menu = false }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.shuffle_library)) },
                         onClick = { menu = false; vm.shuffleTogether(emptyList()) },
@@ -1025,6 +1027,7 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                                 enabled = !songs.isNullOrEmpty(),
                                 onClick = { menu = false; vm.playByGenre(songs.orEmpty()) },
                             )
+                            if (collection.uri !in vm.songsLoading) ExtensionPlaylistItems(vm, collection, all.orEmpty()) { menu = false }
                             if (collection.kind == Collection.Kind.Playlist && !owned) {
                                 val ringing = collection.id in vm.watchedPlaylists
                                 DropdownMenuItem(

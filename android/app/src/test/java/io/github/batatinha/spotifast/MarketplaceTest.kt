@@ -120,4 +120,50 @@ class MarketplaceTest {
         assertEquals(SongNotes.MAX_NOTE, SongNotes.put(emptyMap(), "u", "x".repeat(5000))["u"]!!.length)
         assertTrue(SongNotes.restore("bad JSON").isEmpty())
     }
+
+    @Test fun allSevenSpicetifyExtensionsAreBundledAndLive() {
+        val actions = MarketPackage.featured.filter { it.kind == "extension" }.map { it.action }.toSet()
+        // Feature Shuffle, Song Stats, WikiFy, adblockify, Format colors, Phrase to Playlist, Writeify.
+        assertTrue(actions.containsAll(setOf("feature_shuffle", "song_stats", "open_url", "adblock",
+            "export_color_ini", "phrase_playlist", "notes")))
+        actions.forEach { assertTrue(it, MarketExtensions.appliesLive(it)) }
+        assertEquals(MarketExtensions.Place.SongMenu, MarketExtensions.place("song_stats"))
+        assertEquals(MarketExtensions.Place.PlaylistMenu, MarketExtensions.place("feature_shuffle"))
+        assertEquals(MarketExtensions.Place.LibraryMenu, MarketExtensions.place("phrase_playlist"))
+        assertEquals(MarketExtensions.Place.Nowhere, MarketExtensions.place("adblock"))
+    }
+
+    @Test fun audioFeaturesAreFormattedAndMissingOnesAreNull() {
+        val f = AudioFeatures.parse(org.json.JSONObject("""{"danceability":0.736,"energy":0.578,"key":1,"loudness":-11.84,
+            "mode":0,"speechiness":0.0461,"acousticness":0.514,"instrumentalness":0.0902,"liveness":0.159,
+            "valence":0.624,"tempo":98.002,"time_signature":4}"""))!!
+        assertEquals(74, f.danceability)
+        assertEquals("C♯/D♭", f.key)
+        assertFalse(f.major)
+        assertEquals(98.0, f.tempo, 0.0)
+        assertEquals(-11.8, f.loudness, 0.0)
+        assertNull(AudioFeatures.parse(null))
+        assertNull(AudioFeatures.parse(org.json.JSONObject("{}")))
+        assertNull(AudioFeatures.parse(org.json.JSONObject("""{"tempo":120,"key":-1}"""))!!.key)
+    }
+
+    @Test fun featureShuffleMatchesSongsNearTheAverage() {
+        fun f(tempo: Double, energy: Double, dance: Double) =
+            org.json.JSONObject().put("tempo", tempo).put("energy", energy).put("danceability", dance)
+        val target = FeatureTarget.average(listOf(f(100.0, 0.5, 0.5), f(110.0, 0.7, 0.7), null))!!
+        assertEquals(105.0, target.tempo, 0.001)
+        assertTrue(target.matches(f(108.0, 0.6, 0.7)))
+        assertFalse(target.matches(f(111.0, 0.6, 0.6)))
+        assertFalse(target.matches(f(105.0, 0.9, 0.6)))
+        assertFalse(target.matches(null))
+        assertNull(FeatureTarget.average(listOf(null, org.json.JSONObject())))
+    }
+
+    @Test fun phraseWordsMatchTitlesWithoutPunctuationOrCase() {
+        assertEquals(listOf("EU", "TE", "AMO", "CORAÇÃO"), PhrasePlaylist.words("  Eu te, amo... coração!"))
+        assertTrue(PhrasePlaylist.same("AMO", "Amo!"))
+        assertTrue(PhrasePlaylist.same("CORAÇÃO", "Coração"))
+        assertFalse(PhrasePlaylist.same("AMO", "Amo Você"))
+        assertEquals(PhrasePlaylist.MAX_WORDS, PhrasePlaylist.words("a ".repeat(80)).size)
+    }
 }

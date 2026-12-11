@@ -36,7 +36,8 @@ data class MarketPackage(val id: String, val name: String, val author: String,
 
     companion object {
         const val MAX_BYTES = 32 * 1024
-        val ACTIONS = setOf("copy", "open_url", "export_theme", "export_color_ini", "notes")
+        val ACTIONS = setOf("copy", "open_url", "export_theme", "export_color_ini", "notes",
+            "song_stats", "feature_shuffle", "phrase_playlist", "adblock")
 
         /**
          * Reads an imported file: a package manifest, or a Spicetify `color.ini`
@@ -112,15 +113,32 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                     "theme", """{"name":"Ocean","accent":"#64D8FF","background":"#071825","surface":"#102C40"}""", 1),
                 MarketPackage("spotifast.orange", "Orange accent", "Spotifast", "Change only the accent of your current theme.",
                     "snippet", ":root { --accent: #FF9800; }", 1),
-                MarketPackage("spotifast.now-playing", "Copy now playing", "Spotifast", "Copy the current song and artist to the clipboard when you tap Run.",
+                MarketPackage("spotifast.now-playing", "Copy now playing", "Spotifast", "Copy a song and its artist to the clipboard. From any song's menu.",
                     "extension", "Listening to {title} by {artist}", 1),
-                MarketPackage("spotifast.wikify", "Artist Wikipedia", "Spotifast", "Inspired by Wikify. Search Wikipedia for the current artist in your browser when you tap Run.",
+                // The seven extensions of rxri/spicetify-extensions, as native actions.
+                MarketPackage("spotifast.feature-shuffle", "Feature Shuffle", "CharlieS1103, ported by Spotifast",
+                    "Make a private playlist of other songs whose tempo, energy and danceability match a playlist's average. From a playlist's menu. Needs audio features, which Spotify refuses to apps created since November 2024.",
+                    "extension", "Feature Shuffle", 1, "feature_shuffle"),
+                MarketPackage("spotifast.song-stats", "Song Stats", "CharlieS1103, ported by Spotifast",
+                    "See a song's popularity, key, tempo, energy, danceability and other audio features. From any song's menu. Audio features need a Spotify app created before November 2024.",
+                    "extension", "Song Stats", 1, "song_stats"),
+                MarketPackage("spotifast.wikify", "WikiFy", "CharlieS1103, ported by Spotifast",
+                    "Search Wikipedia for a song's artist in your browser. From any song's menu.",
                     "extension", "https://en.wikipedia.org/w/index.php?search={artist}", 1, "open_url"),
-                MarketPackage("spotifast.format-colors", "Export theme colours", "Spotifast", "Inspired by FormatColors. Copy the current native palette as a reusable Spotifast theme.",
-                    "extension", "Current theme", 1, "export_theme"),
-                MarketPackage("spotifast.format-colors-ini", "Copy as color.ini", "Spotifast", "FormatColors' own output, for theme developers: copy the current palette as a Spicetify color.ini section.",
+                MarketPackage("spotifast.adblockify", "adblockify", "ririxi, ported by Spotifast",
+                    "Nothing to block: Spotifast plays no ads, shows no upsell, and already has its own shuffle and queue. Playback still needs Premium.",
+                    "extension", "adblockify", 1, "adblock"),
+                MarketPackage("spotifast.format-colors-ini", "Format colors", "CharlieS1103, ported by Spotifast",
+                    "Copy the current palette as a Spicetify color.ini section, for theme developers. From Library's menu.",
                     "extension", "Spotifast", 1, "export_color_ini"),
-                MarketPackage("spotifast.writeify", "Song notes", "Spotifast", "Inspired by Writeify. Write a private note on the playing song when you tap Run. Notes stay on this phone.",
+                MarketPackage("spotifast.format-colors", "Format colors as JSON", "Spotifast",
+                    "Like Format colors, but copies the current palette as a Spotifast theme file. From Library's menu.",
+                    "extension", "Current theme", 1, "export_theme"),
+                MarketPackage("spotifast.phrase-to-playlist", "Phrase to Playlist", "ririxi, CharlieS1103 and MalTeeez, ported by Spotifast",
+                    "Type a phrase and get a private playlist whose song titles spell it, word by word. From Library's menu.",
+                    "extension", "Phrase to Playlist", 1, "phrase_playlist"),
+                MarketPackage("spotifast.writeify", "Writeify", "CharlieS1103, ported by Spotifast",
+                    "Write a private note on any song, kept on this phone. From any song's menu.",
                     "extension", "Song notes", 1, "notes"),
             ).map { parse(it.json().toString()) }
         }
