@@ -93,7 +93,7 @@ class SpotifyAppTest {
         assertEquals("Song", state.track?.title)
         assertEquals("A, B", state.track?.artists)
         assertEquals("https://i.scdn.co/image/ab67616d0000b273deadbeef", state.track?.artUrl)
-        assertEquals(200_000, state.track?.durationMs)
+        assertEquals(200_000L, state.track?.durationMs)
         assertTrue(state.shuffle)
         assertEquals("context", state.repeat)
         assertNull(state.error)
