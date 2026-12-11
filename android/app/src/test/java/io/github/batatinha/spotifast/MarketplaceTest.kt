@@ -50,4 +50,74 @@ class MarketplaceTest {
         assertEquals(listOf(copy, wiki), MarketPackage.restore(stored))
         assertTrue(MarketPackage.restore("bad JSON").isEmpty())
     }
+
+    private val ini = """
+        ; A Spicetify theme with two schemes
+        [Base]
+        text               = FFFFFF
+        subtext            = B3B3B3
+        main               = 121212
+        sidebar            = 000000
+        card               = 282828
+        button             = 1DB954
+        button-disabled    = 535353
+        [Light] ; comments after a section are ignored
+        text     = #000000
+        main     = FAFAFA
+        button   = ${'$'}{xrdb:color1}
+        [Broken]
+        text     = FFFFFF
+    """.trimIndent()
+
+    @Test fun colorIniSectionsBecomeThemePackages() {
+        val packages = MarketPackage.parseFile(ini, "Sleek color.ini")
+        assertEquals(listOf("Base", "Light"), packages.map { it.name })
+        assertEquals(listOf("colorini.sleek-color.base", "colorini.sleek-color.light"), packages.map { it.id })
+        assertTrue(packages.all { it.kind == "theme" })
+        val base = CustomTheme.parse(packages[0].payload).palette
+        assertTrue(base.dark)
+        assertEquals(CustomTheme.parse("""{"name":"x","accent":"#1DB954","background":"#121212","surface":"#000000","raised":"#282828","track":"#535353","muted":"#B3B3B3","text":"#FFFFFF"}""").palette, base)
+        val light = CustomTheme.parse(packages[1].payload).palette
+        assertFalse(light.dark)
+        packages.forEach { assertEquals(it, MarketPackage.parse(it.json().toString())) }
+    }
+
+    @Test fun colorIniWithoutUsableSectionsIsRejected() {
+        assertThrows(Exception::class.java) { MarketPackage.parseFile("[Only]\ntext = FFFFFF", "x.ini") }
+        assertThrows(Exception::class.java) { MarketPackage.parseFile("not a theme", "x.ini") }
+    }
+
+    @Test fun manifestsStillImportThroughParseFile() {
+        assertEquals(listOf(copy), MarketPackage.parseFile("\uFEFF" + copy.json().toString()))
+    }
+
+    @Test fun colorIniExportRoundTrips() {
+        val palette = CustomTheme.parse("""{"name":"Violet","dark":true,"accent":"#CBA6F7"}""").palette
+        val text = SpicetifyColors.toIni(palette, "Spotifast")
+        assertTrue(text.startsWith("[Spotifast]\n"))
+        assertTrue(text.lines().any { it.matches(Regex("button\\s+= CBA6F7")) })
+        assertFalse(text.contains('#'))
+        val back = CustomTheme.parse(MarketPackage.parseFile(text, "export.ini").single().payload).palette
+        assertEquals(palette.copy(font = null), back)
+    }
+
+    @Test fun colorIniSectionNamesCannotBreakTheFile() {
+        val ini = MarketPackage.featured.first { it.action == "export_color_ini" }
+        listOf("A]\n[B", "x=y", "a;b").forEach { name ->
+            assertThrows(Exception::class.java) { MarketPackage.parse(ini.json().put("payload", name).toString()) }
+        }
+    }
+
+    @Test fun songNotesKeepTheNewestAndDropBlankOnes() {
+        var notes = SongNotes.put(emptyMap(), "spotify:track:a", "  first  ")
+        assertEquals("first", notes["spotify:track:a"])
+        notes = SongNotes.put(notes, "spotify:track:a", "   ")
+        assertTrue(notes.isEmpty())
+        repeat(SongNotes.MAX_NOTES + 5) { notes = SongNotes.put(notes, "spotify:track:$it", "n$it") }
+        assertEquals(SongNotes.MAX_NOTES, notes.size)
+        assertFalse("spotify:track:0" in notes)
+        assertEquals(notes, SongNotes.restore(SongNotes.store(notes)))
+        assertEquals(SongNotes.MAX_NOTE, SongNotes.put(emptyMap(), "u", "x".repeat(5000))["u"]!!.length)
+        assertTrue(SongNotes.restore("bad JSON").isEmpty())
+    }
 }

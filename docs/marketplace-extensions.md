@@ -34,6 +34,8 @@ including its action; the app asks the user to review it each time.
 | `copy` | Text with optional `{title}` and `{artist}` | Copies the substituted text; requires a current song |
 | `open_url` | An HTTPS URL with a fixed host | Opens the external browser; requires a current song |
 | `export_theme` | Nonempty description, such as `Current theme` | Copies the effective palette as native theme JSON |
+| `export_color_ini` | A section name, up to 40 characters without `[`, `]`, `=`, `;` or line breaks | Copies the effective palette as a Spicetify `color.ini` section |
+| `notes` | Nonempty label, such as `Song notes` | Opens a private note on the current song, kept on the phone; requires a current song |
 
 For a Wikipedia-style extension, set `action` to `open_url` and `payload` to
 `https://en.wikipedia.org/w/index.php?search={artist}`. Substituted values are
@@ -44,7 +46,7 @@ for search URLs. No browser is embedded in Spotifast.
 
 Only `{title}` and `{artist}` are recognized. There are no loops, executable
 expressions, callbacks or hidden permissions. Exporting colours works without
-a playing song. Extension installation itself has no effect on playback.
+a playing song. All extensions that use `notes` share the same notes. Extension installation itself has no effect on playback.
 
 ## Test and publish
 

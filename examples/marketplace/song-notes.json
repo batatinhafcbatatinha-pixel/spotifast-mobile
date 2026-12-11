@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "example.song-notes",
+  "version": 1,
+  "name": "Song notes",
+  "author": "Spotifast example",
+  "description": "Write a private note on the playing song, as Writeify does.",
+  "kind": "extension",
+  "action": "notes",
+  "payload": "Song notes"
+}

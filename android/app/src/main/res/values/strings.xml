@@ -482,4 +482,10 @@
     <string name="market_disable">Disable</string>
     <string name="market_enable">Enable</string>
     <string name="market_remove">Uninstall</string>
+    <string name="market_ini_permission">Action: copy current palette as a Spicetify color.ini section.</string>
+    <string name="market_notes_permission">Action: read the current song and keep your note on this phone.</string>
+    <string name="market_notes_title">Note on %1$s</string>
+    <string name="market_notes_hint">Your note</string>
+    <string name="market_saved">Saved.</string>
+    <string name="market_found_themes">%1$d themes in this file</string>
 </resources>

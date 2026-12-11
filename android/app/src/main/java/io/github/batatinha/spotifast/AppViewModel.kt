@@ -134,6 +134,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putStringSet("market_snippets", activeSnippets).apply()
     }
 
+    /** Private notes on songs (Writeify), keyed by song URI. */
+    var songNotes by mutableStateOf(SongNotes.restore(prefs.getString("market_notes", null)))
+        private set
+
+    fun setSongNote(uri: String, text: String) {
+        songNotes = SongNotes.put(songNotes, uri, text)
+        prefs.edit().putString("market_notes", SongNotes.store(songNotes)).apply()
+    }
+
     fun uninstallPackage(id: String) {
         if (id in activeSnippets) toggleSnippet(id)
         marketPackages = marketPackages.filterNot { it.id == id }

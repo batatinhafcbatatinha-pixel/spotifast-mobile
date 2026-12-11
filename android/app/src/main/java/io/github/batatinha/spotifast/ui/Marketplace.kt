@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,7 +25,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.batatinha.spotifast.AppViewModel
 import io.github.batatinha.spotifast.MarketPackage
+import io.github.batatinha.spotifast.NowPlaying
 import io.github.batatinha.spotifast.R
+import io.github.batatinha.spotifast.SpicetifyColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,7 +42,8 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("all") }
     var installedOnly by rememberSaveable { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<MarketPackage?>(null) }
+    var pending by remember { mutableStateOf<List<MarketPackage>>(emptyList()) }
+    var noting by remember { mutableStateOf<NowPlaying?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     fun failure(e: Throwable) {
@@ -51,6 +55,8 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             loading = true
             try {
                 pending = withContext(Dispatchers.IO) {
+                    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
                     val text = context.contentResolver.openInputStream(uri)?.use { input ->
                         val out = java.io.ByteArrayOutputStream()
                         val buffer = ByteArray(4096)
@@ -62,7 +68,7 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                         }
                         out.toString("UTF-8")
                     } ?: error(context.getString(R.string.market_invalid))
-                    MarketPackage.parse(text)
+                    MarketPackage.parseFile(text, name)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -73,19 +79,42 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
             }
         }
     }
-    pending?.let { p ->
-        AlertDialog(onDismissRequest = { pending = null },
-            title = { Text(p.name) },
-            text = { Column {
-                Text("${p.author} · v${p.version} · ${p.kind}")
-                Text(p.description)
+    pending.firstOrNull()?.let { p ->
+        AlertDialog(onDismissRequest = { pending = emptyList() },
+            title = { Text(if (pending.size == 1) p.name else stringResource(R.string.market_found_themes, pending.size)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (pending.size == 1) {
+                    Text("${p.author} · v${p.version} · ${p.kind}")
+                    Text(p.description)
+                } else {
+                    Text(p.author)
+                    pending.forEach { Text("• ${it.name}") }
+                }
                 Text(stringResource(R.string.market_review))
-                Text(if (p.action == "open_url") p.payload else p.action)
+                if (pending.size == 1 && p.kind == "extension") Text(if (p.action == "open_url") p.payload else p.action)
             } },
             confirmButton = { TextButton(onClick = {
-                try { vm.installPackage(p); pending = null } catch (e: Exception) { failure(e); pending = null }
+                try { pending.forEach { vm.installPackage(it) } } catch (e: Exception) { failure(e) }
+                pending = emptyList()
             }) { Text(stringResource(R.string.market_install)) } },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.cancel)) } })
+            dismissButton = { TextButton(onClick = { pending = emptyList() }) { Text(stringResource(R.string.cancel)) } })
+    }
+    noting?.let { track ->
+        var note by remember(track.uri) { mutableStateOf(vm.songNotes[track.uri].orEmpty()) }
+        AlertDialog(onDismissRequest = { noting = null },
+            title = { Text(stringResource(R.string.market_notes_title, track.title)) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(track.artists, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(note, { if (it.length <= io.github.batatinha.spotifast.SongNotes.MAX_NOTE) note = it },
+                    label = { Text(stringResource(R.string.market_notes_hint)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
+            } },
+            confirmButton = { TextButton(onClick = {
+                vm.setSongNote(track.uri, note)
+                message = context.getString(R.string.market_saved)
+                noting = null
+            }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { noting = null }) { Text(stringResource(R.string.cancel)) } })
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -134,6 +163,8 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                     when (p.action) {
                                         "open_url" -> p.payload
                                         "export_theme" -> stringResource(R.string.market_palette_permission)
+                                        "export_color_ini" -> stringResource(R.string.market_ini_permission)
+                                        "notes" -> stringResource(R.string.market_notes_permission)
                                         else -> stringResource(R.string.market_copy_permission)
                                     }, style = MaterialTheme.typography.bodySmall)
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -149,6 +180,11 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                                         val track = vm.player.track
                                                         when (p.action) {
                                                             "export_theme" -> clipboard.setText(AnnotatedString(palette.toJson("My theme").toString(2)))
+                                                            "export_color_ini" -> clipboard.setText(AnnotatedString(SpicetifyColors.toIni(palette, p.payload)))
+                                                            "notes" -> {
+                                                                check(track != null) { context.getString(R.string.market_no_track) }
+                                                                noting = track
+                                                            }
                                                             "open_url" -> {
                                                                 check(track != null) { context.getString(R.string.market_no_track) }
                                                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.render(track.title, track.artists))))
@@ -158,7 +194,7 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                                                 clipboard.setText(AnnotatedString(p.render(track.title, track.artists)))
                                                             }
                                                         }
-                                                        if (p.action != "open_url") message = context.getString(R.string.market_copied)
+                                                        if (p.action != "open_url" && p.action != "notes") message = context.getString(R.string.market_copied)
                                                     }
                                                 }
                                             } catch (e: Exception) { failure(e) }

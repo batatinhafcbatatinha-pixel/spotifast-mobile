@@ -453,4 +453,10 @@
     <string name="market_disable">Desativar</string>
     <string name="market_enable">Ativar</string>
     <string name="market_remove">Desinstalar</string>
+    <string name="market_ini_permission">Ação: copiar a paleta atual como uma seção color.ini do Spicetify.</string>
+    <string name="market_notes_permission">Ação: ler a música atual e guardar sua nota neste celular.</string>
+    <string name="market_notes_title">Nota sobre %1$s</string>
+    <string name="market_notes_hint">Sua nota</string>
+    <string name="market_saved">Salvo.</string>
+    <string name="market_found_themes">%1$d temas neste arquivo</string>
 </resources>

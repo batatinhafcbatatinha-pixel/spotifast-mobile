@@ -1,7 +1,10 @@
 package io.github.batatinha.spotifast
 
+import androidx.compose.ui.graphics.luminance
 import io.github.batatinha.spotifast.ui.CustomTheme
 import io.github.batatinha.spotifast.ui.Palette
+import io.github.batatinha.spotifast.ui.hex
+import io.github.batatinha.spotifast.ui.parseColour
 import io.github.batatinha.spotifast.ui.toJson
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,6 +36,18 @@ data class MarketPackage(val id: String, val name: String, val author: String,
 
     companion object {
         const val MAX_BYTES = 32 * 1024
+        val ACTIONS = setOf("copy", "open_url", "export_theme", "export_color_ini", "notes")
+
+        /**
+         * Reads an imported file: a package manifest, or a Spicetify `color.ini`
+         * whose sections become one theme package each. [source] is the file's name.
+         */
+        fun parseFile(text: String, source: String = ""): List<MarketPackage> {
+            require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Package exceeds 32 KiB." }
+            val trimmed = text.removePrefix("\uFEFF").trim()
+            return if (trimmed.startsWith("{")) listOf(parse(trimmed)) else SpicetifyColors.packages(trimmed, source)
+        }
+
         fun parse(text: String): MarketPackage {
             require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Package exceeds 32 KiB." }
             val o = JSONObject(text)
@@ -50,7 +65,7 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                 "theme" -> CustomTheme.parse(p.payload)
                 "snippet" -> cssProperties(p.payload)
                 "extension" -> {
-                    require(p.action in setOf("copy", "open_url", "export_theme")) { "Unsupported extension action." }
+                    require(p.action in ACTIONS) { "Unsupported extension action." }
                     require(p.payload.length <= 2000) { "Extension template is too long." }
                     require(Regex("\\{[^{}]*}").findAll(p.payload).all {
                         it.value in setOf("{title}", "{artist}")
@@ -60,6 +75,10 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                         require(uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.rawUserInfo == null) { "Use an HTTPS URL without credentials." }
                         val authority = p.payload.removePrefix("https://").substringBefore('/').substringBefore('?').substringBefore('#')
                         require('{' !in authority) { "URL host must be fixed." }
+                    }
+                    if (p.action == "export_color_ini") {
+                        // The payload names the color.ini section, so it must be one line without brackets.
+                        require(p.payload.length <= 40 && p.payload.none { it in "[]\n\r=;" }) { "Invalid color.ini section name." }
                     }
                 }
                 else -> error("Unsupported package kind.")
@@ -99,7 +118,124 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                     "extension", "https://en.wikipedia.org/w/index.php?search={artist}", 1, "open_url"),
                 MarketPackage("spotifast.format-colors", "Export theme colours", "Spotifast", "Inspired by FormatColors. Copy the current native palette as a reusable Spotifast theme.",
                     "extension", "Current theme", 1, "export_theme"),
+                MarketPackage("spotifast.format-colors-ini", "Copy as color.ini", "Spotifast", "FormatColors' own output, for theme developers: copy the current palette as a Spicetify color.ini section.",
+                    "extension", "Spotifast", 1, "export_color_ini"),
+                MarketPackage("spotifast.writeify", "Song notes", "Spotifast", "Inspired by Writeify. Write a private note on the playing song when you tap Run. Notes stay on this phone.",
+                    "extension", "Song notes", 1, "notes"),
             ).map { parse(it.json().toString()) }
         }
+    }
+}
+
+/**
+ * Spicetify's `color.ini` both ways: FormatColors copies a palette in this
+ * format, and theme files written for Spicetify import as native themes.
+ * Only colours are read; Spicetify CSS, JavaScript and images are not.
+ */
+object SpicetifyColors {
+    private const val MAX_SECTIONS = 20
+
+    /** The palette as one color.ini section, as FormatColors copies it (no `#`). */
+    fun toIni(p: Palette, section: String): String {
+        fun h(c: androidx.compose.ui.graphics.Color) = c.hex().removePrefix("#").take(6)
+        val pairs = listOf(
+            "text" to p.text, "subtext" to p.muted, "main" to p.background, "main-elevated" to p.surface,
+            "highlight" to p.raised, "highlight-elevated" to p.raised, "sidebar" to p.surface,
+            "player" to p.surface, "card" to p.raised, "shadow" to p.background, "selected-row" to p.muted,
+            "button" to p.accent, "button-active" to p.accent, "button-disabled" to p.track,
+            "tab-active" to p.raised, "notification" to p.raised, "misc" to p.track,
+        )
+        val width = pairs.maxOf { it.first.length }
+        return buildString {
+            append('[').append(section).append("]\n")
+            pairs.forEach { (k, v) -> append(k.padEnd(width)).append(" = ").append(h(v)).append('\n') }
+            append("notification-error".padEnd(width)).append(" = E22134\n")
+        }
+    }
+
+    /** `[Section]` to its `key = RRGGBB` colours, in file order. Unreadable values are left out. */
+    fun sections(text: String): Map<String, Map<String, String>> {
+        val result = linkedMapOf<String, MutableMap<String, String>>()
+        var current: MutableMap<String, String>? = null
+        text.lineSequence().forEach { raw ->
+            val line = raw.substringBefore(';').trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            if (line.startsWith("[") && line.endsWith("]")) {
+                val name = line.substring(1, line.length - 1).trim()
+                current = if (name.isEmpty() || result.size >= MAX_SECTIONS) null
+                    else result.getOrPut(name) { linkedMapOf() }
+                return@forEach
+            }
+            val section = current ?: return@forEach
+            val key = line.substringBefore('=', "").trim().lowercase()
+            val value = line.substringAfter('=', "").trim().removePrefix("#")
+            if (key.isNotEmpty() && value.length == 6 && parseColour(value) != null) section[key] = "#" + value.uppercase()
+        }
+        return result
+    }
+
+    /** Native theme JSON for one section, or null when it lacks `main` or `text`. */
+    fun theme(name: String, colours: Map<String, String>): org.json.JSONObject? {
+        val main = colours["main"] ?: return null
+        val text = colours["text"] ?: return null
+        fun first(vararg keys: String) = keys.firstNotNullOfOrNull { colours[it] }
+        val dark = (parseColour(main) ?: return null).luminance() < 0.5f
+        return org.json.JSONObject().put("name", name.take(40).trim()).put("dark", dark)
+            .put("background", main).put("text", text).apply {
+                first("button", "button-active", "tab-active")?.let { put("accent", it) }
+                first("sidebar", "player", "main-elevated")?.let { put("surface", it) }
+                first("card", "main-elevated", "highlight")?.let { put("raised", it) }
+                first("button-disabled", "misc")?.let { put("track", it) }
+                first("subtext")?.let { put("muted", it) }
+            }
+    }
+
+    /** Every usable section of a color.ini as a theme package for review. */
+    fun packages(text: String, source: String): List<MarketPackage> {
+        val file = source.substringBeforeLast('.').ifBlank { "color" }
+        val slug = { s: String -> s.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "theme" } }
+        val result = sections(text).mapNotNull { (section, colours) ->
+            val json = theme(section, colours) ?: return@mapNotNull null
+            MarketPackage(
+                id = "colorini.${slug(file)}.${slug(section)}".take(80).trimEnd('.', '-'),
+                name = section.take(40).trim(),
+                author = "Imported color.ini",
+                description = "Converted from the [$section] section of ${source.ifBlank { "a Spicetify color.ini" }}. Only its colours are used.".take(500),
+                kind = "theme",
+                payload = json.toString(),
+                version = 1,
+            )
+        }.map { MarketPackage.parse(it.json().toString()) }
+        require(result.isNotEmpty()) { "No color.ini section with main and text colours." }
+        return result
+    }
+}
+
+/**
+ * Private notes on songs, as Writeify keeps them: one note per song URI,
+ * stored only on this phone. The most recently written notes are kept.
+ */
+object SongNotes {
+    const val MAX_NOTE = 2000
+    const val MAX_NOTES = 1000
+
+    fun restore(text: String?): Map<String, String> = runCatching {
+        val o = org.json.JSONObject(text ?: "{}")
+        val result = linkedMapOf<String, String>()
+        o.keys().forEach { k -> o.optString(k).take(MAX_NOTE).takeIf { it.isNotBlank() }?.let { result[k] = it } }
+        result
+    }.getOrDefault(emptyMap())
+
+    fun store(notes: Map<String, String>): String =
+        org.json.JSONObject().apply { notes.forEach { (k, v) -> put(k, v) } }.toString()
+
+    /** Sets or, when blank, removes a note; a written note becomes the newest. */
+    fun put(notes: Map<String, String>, uri: String, text: String): Map<String, String> {
+        val result = LinkedHashMap(notes)
+        result.remove(uri)
+        val note = text.trim().take(MAX_NOTE)
+        if (note.isNotEmpty()) result[uri] = note
+        while (result.size > MAX_NOTES) result.remove(result.keys.first())
+        return result
     }
 }
