@@ -169,7 +169,7 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                     }, style = MaterialTheme.typography.bodySmall)
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                                     if (!installed) {
-                                        TextButton(onClick = { pending = p }) { Text(stringResource(R.string.market_install)) }
+                                        TextButton(onClick = { pending = listOf(p) }) { Text(stringResource(R.string.market_install)) }
                                     } else {
                                         TextButton(onClick = {
                                             try {
