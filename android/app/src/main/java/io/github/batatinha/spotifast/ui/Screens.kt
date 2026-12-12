@@ -580,8 +580,9 @@ private fun LibraryScreen(vm: AppViewModel) {
     }
 }
 
+/** Also on Home: a note there said to approve playback in the browser, with nothing to tap. */
 @Composable
-private fun PlaybackSetupCard(vm: AppViewModel) {
+internal fun PlaybackSetupCard(vm: AppViewModel) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Surface),
         modifier = Modifier.fillMaxWidth().padding(16.dp),

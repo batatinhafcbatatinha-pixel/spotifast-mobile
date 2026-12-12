@@ -29,7 +29,7 @@ data class MarketPackage(val id: String, val name: String, val author: String,
 
     fun render(title: String, artist: String): String {
         fun value(s: String) = if (action == "open_url") java.net.URLEncoder.encode(s, "UTF-8") else s
-        return Regex("\\{(title|artist)}").replace(payload) {
+        return Regex("\\{(title|artist)\\}").replace(payload) {
             value(if (it.groupValues[1] == "title") title else artist)
         }
     }
@@ -68,7 +68,7 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                 "extension" -> {
                     require(p.action in ACTIONS) { "Unsupported extension action." }
                     require(p.payload.length <= 2000) { "Extension template is too long." }
-                    require(Regex("\\{[^{}]*}").findAll(p.payload).all {
+                    require(Regex("\\{[^\\{\\}]*\\}").findAll(p.payload).all {
                         it.value in setOf("{title}", "{artist}")
                     }) { "Supported template fields: {title}, {artist}." }
                     if (p.action == "open_url") {
@@ -89,7 +89,7 @@ data class MarketPackage(val id: String, val name: String, val author: String,
 
         /** Only :root colour variables; reject unsupported CSS rather than silently ignoring it. */
         fun cssProperties(css: String): Map<String, String> {
-            val body = Regex("\\s*:root\\s*\\{([^{}]*)}\\s*", RegexOption.DOT_MATCHES_ALL)
+            val body = Regex("\\s*:root\\s*\\{([^\\{\\}]*)\\}\\s*", RegexOption.DOT_MATCHES_ALL)
                 .matchEntire(css)?.groupValues?.get(1) ?: error("Use a single :root CSS block.")
             val result = linkedMapOf<String, String>()
             body.split(';').filter { it.isNotBlank() }.forEach { declaration ->

@@ -42,7 +42,7 @@ fun HomeScreen(vm: AppViewModel) {
     Column {
         TopAppBar(title = { Text(stringResource(greeting), fontWeight = FontWeight.Bold) })
         LazyColumn(Modifier.fillMaxSize()) {
-            if (!vm.status.playbackSignedIn && !vm.spotifyAppMode) item { PlaybackSetupNote() }
+            if (!vm.status.playbackSignedIn && !vm.spotifyAppMode) item { PlaybackSetupCard(vm) }
             shelf(R.string.recently_played, vm.recentCollections, vm)
             shelf(R.string.made_for_you, vm.madeForYou, vm)
             shelf(R.string.your_top_artists, vm.homeArtists.map(vm::look), vm)
@@ -89,11 +89,3 @@ private fun Card(collection: Collection, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun PlaybackSetupNote() {
-    Text(
-        stringResource(R.string.playback_setup_text),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(16.dp),
-    )
-}
