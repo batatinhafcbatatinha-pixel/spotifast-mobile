@@ -228,15 +228,26 @@ object SpotifyApp {
     fun plan(o: JSONObject, onDemand: Boolean, paused: Boolean): Step = when (o.optString("cmd")) {
         "load" -> {
             val context = o.optString("context").takeIf { it.startsWith("spotify:") && !it.startsWith("spotify:local") }
-            val uris = o.optJSONArray("uris")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
-                .filter { it.startsWith("spotify:track:") || it.startsWith("spotify:episode:") }
+            val rows = o.optJSONArray("uris")
+            val index = o.optInt("index", 0)
+            var selected = -1
+            val uris = buildList {
+                if (rows != null) for (i in 0 until rows.length()) {
+                    val uri = rows.optString(i)
+                    if (uri.startsWith("spotify:track:") || uri.startsWith("spotify:episode:")) {
+                        if (i == index) selected = size
+                        add(uri)
+                    }
+                }
+            }
             val shuffle = o.optBoolean("shuffle")
             when {
                 context != null -> Step.Play(context, thenShuffle = if (onDemand) shuffle else null)
                 uris.isEmpty() -> Step.Ignore
                 !onDemand -> Step.Refuse(R.string.spotify_app_free_needs_list)
+                !shuffle && selected < 0 && o.has("index") -> Step.Ignore
                 else -> {
-                    val start = if (shuffle) uris.indices.random() else o.optInt("index", 0).coerceIn(0, uris.lastIndex)
+                    val start = if (shuffle) uris.indices.random() else selected.coerceAtLeast(0)
                     val rest = (uris.drop(start + 1) + uris.take(start)).let { if (shuffle) it.shuffled() else it }
                     Step.Play(uris[start], queue = rest.take(QUEUE_MAX))
                 }

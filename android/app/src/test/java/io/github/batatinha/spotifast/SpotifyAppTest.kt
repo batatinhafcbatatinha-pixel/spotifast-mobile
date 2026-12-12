@@ -39,6 +39,15 @@ class SpotifyAppTest {
         assertEquals(Step.Play("spotify:track:b", queue = listOf("spotify:track:c", "spotify:track:a")), step)
     }
 
+    @Test fun selectionUsesTheOriginalIndexBeforeSkippingLocalFiles() {
+        val rows = """["spotify:local:x","spotify:track:a","spotify:episode:b","spotify:track:a"]"""
+        assertEquals(
+            Step.Play("spotify:episode:b", queue = listOf("spotify:track:a", "spotify:track:a")),
+            plan("""{"cmd":"load","uris":$rows,"index":2}""", onDemand = true),
+        )
+        assertEquals(Step.Ignore, plan("""{"cmd":"load","uris":$rows,"index":0}""", onDemand = true))
+    }
+
     @Test fun theQueueIsCapped() {
         val uris = (1..200).joinToString(",") { "\"spotify:track:$it\"" }
         val step = plan("""{"cmd":"load","uris":[$uris],"index":0}""", onDemand = true) as Step.Play

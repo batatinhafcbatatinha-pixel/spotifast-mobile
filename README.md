@@ -32,6 +32,8 @@ A native client for Android, and for iPhone in preview, with a Rust core.</p>
 experimental app, not affiliated with Spotify. With a Free account, the
 [free mode](docs/free-mode.md) controls the Spotify app on the phone instead:
 the Spotify app plays, with its ads and Free's limits.
+With Premium in this mode, tapping a song starts at the selected row
+and queues up to 50 more songs from the loaded list.
 
 ## Light where it counts
 

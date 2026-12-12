@@ -2340,7 +2340,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             play(collection, null, shuffle = true)
             return
         }
-        if (songSort == SongSort.Default && !songFilter.active && !blocks && !listed) {
+        // App Remote plays a context from the beginning, ignoring its URI offset.
+        val needsRow = spotifyAppMode && index != null
+        if (!needsRow && songSort == SongSort.Default && !songFilter.active && !blocks && !listed) {
             play(collection, index?.let { shown.getOrNull(it) }, shuffle)
             return
         }
@@ -2353,12 +2355,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error = text(R.string.set_up_playback_first)
             return
         }
-        val chosen = index?.let(shown::getOrNull)
-        val playable = shown.filter {
-            it.playable && !it.isLocal() && ((!blocklist.blocks(it) && !(skipExplicit && it.explicit)) || chosen == it)
-        }
-        if (playable.isEmpty()) return
-        val start = index?.let { playable.indexOf(shown[it]) }?.coerceAtLeast(0) ?: 0
+        val (playable, start) = playbackRows(shown, index) {
+            blocklist.blocks(it) || (skipExplicit && it.explicit)
+        } ?: return
         val uris = JSONArray()
         playable.forEach { uris.put(it.uri) }
         val command = JSONObject().put("cmd", "load").put("uris", uris).put("shuffle", shuffle)
@@ -2452,3 +2451,23 @@ private fun songJson(song: Song): JSONObject = JSONObject()
 /** A CSV field, quoted when it holds a comma, a quote or a line break. */
 fun csvField(text: String): String =
     if (text.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + text.replace("\"", "\"\"") + "\"" else text
+
+// Count retained rows before the tap. Equal songs can occur more than once.
+internal fun playbackRows(
+    shown: List<Song>,
+    index: Int?,
+    blocked: (Song) -> Boolean,
+): Pair<List<Song>, Int>? {
+    if (index != null && index !in shown.indices) return null
+    val playable = mutableListOf<Song>()
+    var start = 0
+    shown.forEachIndexed { row, song ->
+        if (!song.playable || song.isLocal()) {
+            if (row == index) return null
+        } else if (row == index || !blocked(song)) {
+            if (row == index) start = playable.size
+            playable.add(song)
+        }
+    }
+    return if (playable.isEmpty()) null else playable to start
+}

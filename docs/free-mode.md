@@ -21,6 +21,10 @@ Free account may do.
 | Radio, volume, other devices | No | No: use this phone's own player |
 | Library, search, playlists, marketplace extensions | Yes | Yes |
 
+With Premium, tapping a row starts at that occurrence, even if the same
+song appears twice. Spotifast skips local and unavailable rows and queues
+up to 50 other loaded songs in display order, wrapping at the end.
+
 Sign-in, the library and everything that reads Spotify's Web API work as
 before. Song Stats and Feature Shuffle still depend on Spotify's audio
 features, which Spotify refuses to apps created after November 2024.
