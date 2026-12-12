@@ -199,9 +199,12 @@ fun SpotifastTheme(
     accent: Accent = Accent.Green,
     cover: CoverColors? = null,
     custom: Palette? = null,
+    snippets: List<io.github.batatinha.spotifast.MarketPackage> = emptyList(),
     content: @Composable () -> Unit,
 ) {
-    val p = palette(appearance, accent, isSystemInDarkTheme(), cover, custom)
+    val p = snippets.fold(palette(appearance, accent, isSystemInDarkTheme(), cover, custom)) { base, snippet ->
+        snippet.applyTo(base)
+    }
     val onAccent = if (p.accent.luminance() > 0.4f) Color(0xFF0F1114) else Color.White
     val scheme = if (p.dark) {
         darkColorScheme(

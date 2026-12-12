@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "example.orange",
+  "version": 1,
+  "name": "Orange accent",
+  "author": "Spotifast example",
+  "description": "Orange accent for native Android.",
+  "kind": "snippet",
+  "action": "copy",
+  "payload": ":root { --accent: #FF9800; }"
+}

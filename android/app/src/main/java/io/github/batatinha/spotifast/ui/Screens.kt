@@ -188,6 +188,7 @@ fun SpotifastRoot(vm: AppViewModel) {
       Box(Modifier.fillMaxSize()) {
         SpotifyAppSetupDialog(vm)
         CreditsDialog(vm)
+        MarketDialogs(vm)
         when {
             !vm.status.webSignedIn -> SetupScreen(vm)
             vm.showNowPlaying -> NowPlayingScreen(vm)
@@ -347,6 +348,7 @@ private fun MainScreen(vm: AppViewModel, snackbar: SnackbarHostState) {
 private fun LibraryScreen(vm: AppViewModel) {
     var menu by remember { mutableStateOf(false) }
     var themes by remember { mutableStateOf(false) }
+    var marketplace by remember { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(vm.libraryText.isNotEmpty()) }
     var creating by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -363,6 +365,7 @@ private fun LibraryScreen(vm: AppViewModel) {
         if (uri != null) vm.exportLibrary(uri)
     }
     if (themes) ThemeDialog(vm) { themes = false }
+    if (marketplace) MarketplaceDialog(vm) { marketplace = false }
     if (creating) {
         PlaylistFormDialog(
             title = stringResource(R.string.new_playlist),
@@ -467,6 +470,8 @@ private fun LibraryScreen(vm: AppViewModel) {
                         onClick = { menu = false; vm.transfer() },
                     )
                     DropdownMenuItem(text = { Text(stringResource(R.string.theme)) }, onClick = { menu = false; themes = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.marketplace)) }, onClick = { menu = false; marketplace = true })
+                    ExtensionLibraryItems(vm) { menu = false }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.shuffle_library)) },
                         onClick = { menu = false; vm.shuffleTogether(emptyList()) },
@@ -1031,6 +1036,7 @@ private fun CollectionScreen(vm: AppViewModel, collection: Collection) {
                                 enabled = !songs.isNullOrEmpty(),
                                 onClick = { menu = false; vm.playByGenre(songs.orEmpty()) },
                             )
+                            if (collection.uri !in vm.songsLoading) ExtensionPlaylistItems(vm, collection, all.orEmpty()) { menu = false }
                             if (collection.kind == Collection.Kind.Playlist && !owned) {
                                 val ringing = collection.id in vm.watchedPlaylists
                                 DropdownMenuItem(

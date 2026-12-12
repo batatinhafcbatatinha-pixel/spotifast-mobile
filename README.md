@@ -59,6 +59,14 @@ six runs), memory with `dumpsys meminfo` (total PSS).
 - **Only what you need.** One APK per phone architecture, no ads and no
   analytics of its own.
 
+## Community marketplace
+
+On Android, open **Library → ⋮ → Marketplace** to install native themes,
+colour CSS snippets and declarative extensions. The bundled examples are off
+by default. Each supported extension adds a menu action when enabled.
+Import community package files and follow the
+[creator guides](MARKETPLACE.md) to build and share your own.
+
 ## Make it yours
 
 <p align="center">

@@ -120,4 +120,5 @@ fun SongMenuItems(vm: AppViewModel, song: Song, close: () -> Unit) {
             onClick = { close(); vm.blockArtist(artistUri, name, !artistBlocked) },
         )
     }
+    ExtensionSongItems(vm, song, close)
 }

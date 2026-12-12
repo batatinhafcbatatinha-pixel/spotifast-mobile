@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "example.export-colours",
+  "version": 1,
+  "name": "Export theme colours",
+  "author": "Spotifast example",
+  "description": "Export theme colours for native Android.",
+  "kind": "extension",
+  "action": "export_theme",
+  "payload": "Current theme"
+}
