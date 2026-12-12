@@ -59,7 +59,8 @@ six runs), memory with `dumpsys meminfo` (total PSS).
 
 On Android, open **Library → ⋮ → Marketplace** to install native themes,
 colour CSS snippets and declarative extensions. The bundled examples are off
-by default. Import community package files and follow the
+by default. Each supported extension adds a menu action when enabled.
+Import community package files and follow the
 [creator guides](MARKETPLACE.md) to build and share your own.
 
 ## Make it yours

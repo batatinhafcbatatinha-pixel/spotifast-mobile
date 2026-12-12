@@ -37,7 +37,7 @@ data class MarketPackage(val id: String, val name: String, val author: String,
     companion object {
         const val MAX_BYTES = 32 * 1024
         val ACTIONS = setOf("copy", "open_url", "export_theme", "export_color_ini", "notes",
-            "song_stats", "feature_shuffle", "phrase_playlist", "adblock")
+            "song_stats", "feature_shuffle", "phrase_playlist")
 
         /**
          * Reads an imported file: a package manifest, or a Spicetify `color.ini`
@@ -115,7 +115,7 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                     "snippet", ":root { --accent: #FF9800; }", 1),
                 MarketPackage("spotifast.now-playing", "Copy now playing", "Spotifast", "Copy a song and its artist to the clipboard. From any song's menu.",
                     "extension", "Listening to {title} by {artist}", 1),
-                // The seven extensions of rxri/spicetify-extensions, as native actions.
+                // Six extensions from rxri/spicetify-extensions, as native actions.
                 MarketPackage("spotifast.feature-shuffle", "Feature Shuffle", "CharlieS1103, ported by Spotifast",
                     "Make a private playlist of other songs whose tempo, energy and danceability match a playlist's average. From a playlist's menu. Needs audio features, which Spotify refuses to apps created since November 2024.",
                     "extension", "Feature Shuffle", 1, "feature_shuffle"),
@@ -125,9 +125,6 @@ data class MarketPackage(val id: String, val name: String, val author: String,
                 MarketPackage("spotifast.wikify", "WikiFy", "CharlieS1103, ported by Spotifast",
                     "Search Wikipedia for a song's artist in your browser. From any song's menu.",
                     "extension", "https://en.wikipedia.org/w/index.php?search={artist}", 1, "open_url"),
-                MarketPackage("spotifast.adblockify", "adblockify", "ririxi, ported by Spotifast",
-                    "Nothing to block: Spotifast plays no ads, shows no upsell, and already has its own shuffle and queue. Playback still needs Premium.",
-                    "extension", "adblockify", 1, "adblock"),
                 MarketPackage("spotifast.format-colors-ini", "Format colors", "CharlieS1103, ported by Spotifast",
                     "Copy the current palette as a Spicetify color.ini section, for theme developers. From Library's menu.",
                     "extension", "Spotifast", 1, "export_color_ini"),

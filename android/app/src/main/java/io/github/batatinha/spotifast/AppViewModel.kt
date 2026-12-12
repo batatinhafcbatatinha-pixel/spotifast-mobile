@@ -161,7 +161,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         notice = Notice(when {
             !on -> text(R.string.market_switched_off, p.name)
             !MarketExtensions.appliesLive(p.action) -> text(R.string.market_restart, p.name)
-            p.action == "adblock" -> text(R.string.market_adblock_on)
             else -> when (MarketExtensions.place(p.action)) {
                 MarketExtensions.Place.SongMenu -> text(R.string.market_on_song_menu, p.name)
                 MarketExtensions.Place.PlaylistMenu -> text(R.string.market_on_playlist_menu, p.name)

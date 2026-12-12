@@ -459,8 +459,6 @@
     <string name="market_notes_hint">Sua nota</string>
     <string name="market_saved">Salvo.</string>
     <string name="market_found_themes">%1$d temas neste arquivo</string>
-    <string name="market_adblock_on">O Spotifast já não toca anúncios nem mostra propaganda do Premium, então o adblockify não tem o que bloquear. Tocar música ainda exige Premium.</string>
-    <string name="market_adblock_permission">Ação: nenhuma. Não há anúncios para bloquear.</string>
     <string name="market_feature_permission">Ação: ler as características de áudio de uma playlist, buscar no Spotify e criar uma playlist privada.</string>
     <string name="market_feature_shuffle_description">Músicas que soam como %1$s, encontradas pelo Feature Shuffle.</string>
     <string name="market_finding_songs">Procurando músicas parecidas: %1$d de %2$d</string>

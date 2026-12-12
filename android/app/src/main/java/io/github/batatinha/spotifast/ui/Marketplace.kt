@@ -158,7 +158,6 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                         "song_stats" -> stringResource(R.string.market_stats_permission)
                                         "feature_shuffle" -> stringResource(R.string.market_feature_permission)
                                         "phrase_playlist" -> stringResource(R.string.market_phrase_permission)
-                                        "adblock" -> stringResource(R.string.market_adblock_permission)
                                         else -> stringResource(R.string.market_copy_permission)
                                     }, style = MaterialTheme.typography.bodySmall)
                                 if (p.kind == "extension") placeText(p.action)?.let {
@@ -171,7 +170,7 @@ fun MarketplaceDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                                         TextButton(onClick = { vm.setExtensionEnabled(p, !on); message = vm.notice?.text }) {
                                             Text(stringResource(if (on) R.string.market_disable else R.string.market_enable))
                                         }
-                                        if (on && p.action !in setOf("feature_shuffle", "adblock")) TextButton(onClick = {
+                                        if (on && p.action != "feature_shuffle") TextButton(onClick = {
                                             try {
                                                 val track = vm.player.track?.let { NoteTarget(it.uri, it.title, it.artists) }
                                                 runExtension(vm, p, context, clipboard, palette, track)?.let { message = it }
@@ -225,7 +224,6 @@ internal fun runExtension(vm: AppViewModel, p: MarketPackage, context: Context, 
         "export_theme" -> { clipboard.setText(AnnotatedString(palette.toJson("My theme").toString(2))); copied }
         "export_color_ini" -> { clipboard.setText(AnnotatedString(SpicetifyColors.toIni(palette, p.payload))); copied }
         "phrase_playlist" -> { vm.phrasing = true; null }
-        "adblock" -> context.getString(R.string.market_adblock_on)
         "feature_shuffle" -> context.getString(R.string.market_place_playlist)
         "notes" -> { vm.noting = needSong(); null }
         "song_stats" -> { val s = needSong(); vm.showSongStats(s.uri, s.title); null }

@@ -121,16 +121,21 @@ class MarketplaceTest {
         assertTrue(SongNotes.restore("bad JSON").isEmpty())
     }
 
-    @Test fun allSevenSpicetifyExtensionsAreBundledAndLive() {
+    @Test fun bundledExtensionsAreLiveAndHaveAMenu() {
         val actions = MarketPackage.featured.filter { it.kind == "extension" }.map { it.action }.toSet()
-        // Feature Shuffle, Song Stats, WikiFy, adblockify, Format colors, Phrase to Playlist, Writeify.
-        assertTrue(actions.containsAll(setOf("feature_shuffle", "song_stats", "open_url", "adblock",
+        assertTrue(actions.containsAll(setOf("feature_shuffle", "song_stats", "open_url",
             "export_color_ini", "phrase_playlist", "notes")))
         actions.forEach { assertTrue(it, MarketExtensions.appliesLive(it)) }
         assertEquals(MarketExtensions.Place.SongMenu, MarketExtensions.place("song_stats"))
         assertEquals(MarketExtensions.Place.PlaylistMenu, MarketExtensions.place("feature_shuffle"))
         assertEquals(MarketExtensions.Place.LibraryMenu, MarketExtensions.place("phrase_playlist"))
-        assertEquals(MarketExtensions.Place.Nowhere, MarketExtensions.place("adblock"))
+        actions.forEach { assertNotEquals(it, MarketExtensions.Place.Nowhere, MarketExtensions.place(it)) }
+    }
+
+    @Test fun retiredAdblockIsRejectedAndSkippedWhenRestoringPackages() {
+        val old = copy.json().put("id", "spotifast.adblockify").put("action", "adblock")
+        assertThrows(IllegalArgumentException::class.java) { MarketPackage.parseFile(old.toString()) }
+        assertEquals(listOf(copy, wiki), MarketPackage.restore("[${copy.json()},$old,${wiki.json()}]"))
     }
 
     @Test fun audioFeaturesAreFormattedAndMissingOnesAreNull() {

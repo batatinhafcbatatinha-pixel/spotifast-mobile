@@ -43,7 +43,6 @@ including its action; the app asks the user to review it each time.
 | `song_stats` | Nonempty label | Shows the song's popularity and audio features |
 | `feature_shuffle` | Nonempty label | From a playlist's menu, makes a private playlist of songs with similar audio features |
 | `phrase_playlist` | Nonempty label | Asks for a phrase and makes a private playlist that spells it |
-| `adblock` | Nonempty label | Nothing; says there are no ads to block |
 
 For a Wikipedia-style extension, set `action` to `open_url` and `payload` to
 `https://en.wikipedia.org/w/index.php?search={artist}`. Substituted values are

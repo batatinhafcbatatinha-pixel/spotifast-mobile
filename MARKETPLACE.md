@@ -21,7 +21,7 @@ There is no remote registry, automatic download or automatic update.
 - **Orange accent:** a CSS colour override, disabled until enabled.
 - **Copy now playing:** copies a formatted song and artist (song menu).
 
-The seven extensions of
+Six extensions from
 [rxri/spicetify-extensions](https://github.com/rxri/spicetify-extensions),
 reimplemented natively:
 
@@ -30,7 +30,6 @@ reimplemented natively:
 | **Feature Shuffle** | A playlist's ⋮ menu | Averages the playlist's tempo, energy and danceability, searches Spotify for up to 20 other songs within 5 BPM and 0.15 of that average, and makes a private playlist of them |
 | **Song Stats** | A song's menu | Popularity, release date, key, tempo, time signature, loudness and the percentage features |
 | **WikiFy** | A song's menu | Opens Wikipedia's search for the artist in the external browser; nothing is sent until it is tapped |
-| **adblockify** | Nowhere | Nothing to block: Spotifast plays no ads and shows no upsell, and already has its own shuffle and queue. Playback still needs Premium |
 | **Format colors** | Library → ⋮ | Copies the current palette as a Spicetify `color.ini` section (**Format colors as JSON** copies a Spotifast theme file instead) |
 | **Phrase to Playlist** | Library → ⋮ | For each word of a phrase, the first song Spotify finds titled exactly that word, in a private playlist; words without one are counted |
 | **Writeify** | A song's menu | A private note on the song, kept on this phone; a blank note deletes it |
@@ -87,7 +86,7 @@ installing a package does not unlock Spotify features or remove Premium needs.
 
 ## Credits
 
-Feature Shuffle, Song Stats, WikiFy, adblockify, Format colors, Phrase to
+Feature Shuffle, Song Stats, WikiFy, Format colors, Phrase to
 Playlist and Writeify are native reimplementations of ideas from [rxri/spicetify-extensions](https://github.com/rxri/spicetify-extensions)
 (MIT License, Copyright (c) 2021-2023 CharlieS1103, Copyright (c) 2024 ririxi),
 written by CharlieS1103, ririxi and MalTeeez. No JavaScript from that repository is included or run.
