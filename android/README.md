@@ -1,7 +1,9 @@
 # Spotifast for Android
 
 An Android port of Spotifast: a small Spotify client with a Rust core and a
-native Jetpack Compose interface. **Playback needs Spotify Premium.**
+native Jetpack Compose interface. **Playback needs Spotify Premium**, except
+in the [free mode](../docs/free-mode.md), where the Spotify app on the phone
+plays and Spotifast controls it.
 
 > Experimental, personal fork. Not affiliated with the upstream project
 > (which supports desktop only) or with Spotify.

@@ -248,19 +248,26 @@ object LocalPlayer {
  * hands playback back to librespot.
  */
 object Playback {
-    fun state(): String = if (LocalPlayer.active) LocalPlayer.stateJson() else Native.playerState()
+    fun state(): String = when {
+        LocalPlayer.active -> LocalPlayer.stateJson()
+        SpotifyApp.active -> SpotifyApp.stateJson()
+        else -> Native.playerState()
+    }
 
     fun command(json: String) {
         if (LocalPlayer.active) {
             if (LocalPlayer.command(json)) return
             if (JSONObject(json).optString("cmd") in setOf("load", "transfer")) LocalPlayer.stop()
         }
-        Native.command(json)
+        // The free mode: the Spotify app installed on the phone plays.
+        if (SpotifyApp.active) SpotifyApp.command(json) else Native.command(json)
     }
 
     /** Starts songs on the phone, pausing Spotify's playback first. */
     fun playLocal(context: Context, songs: List<Song>, start: Int) {
-        if (!LocalPlayer.active) runCatching { Native.command("""{"cmd":"pause"}""") }
+        if (!LocalPlayer.active) runCatching {
+            if (SpotifyApp.active) SpotifyApp.command("""{"cmd":"pause"}""") else Native.command("""{"cmd":"pause"}""")
+        }
         LocalPlayer.play(context, songs, start)
     }
 }

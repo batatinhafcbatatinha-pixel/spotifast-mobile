@@ -186,6 +186,7 @@ fun SpotifastRoot(vm: AppViewModel) {
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Box(Modifier.fillMaxSize()) {
+        SpotifyAppSetupDialog(vm)
         CreditsDialog(vm)
         when {
             !vm.status.webSignedIn -> SetupScreen(vm)
@@ -474,6 +475,7 @@ private fun LibraryScreen(vm: AppViewModel) {
                         text = { Text(stringResource(R.string.new_folder)) },
                         onClick = { menu = false; filing = emptyList() },
                     )
+                    CheckItem(R.string.play_through_spotify_app, vm.spotifyAppMode) { menu = false; vm.chooseSpotifyAppMode(it) }
                     CheckItem(R.string.private_listening, vm.privateListening) { menu = false; vm.choosePrivateListening(it) }
                     CheckItem(R.string.hide_talk, vm.hideTalk) { menu = false; vm.chooseHideTalk(it) }
                     CheckItem(R.string.skip_explicit, vm.skipExplicit) { menu = false; vm.chooseSkipExplicit(it) }
@@ -540,7 +542,7 @@ private fun LibraryScreen(vm: AppViewModel) {
         val showLiked = (vm.libraryShow == LibraryShow.All || vm.libraryShow == LibraryShow.Playlists) &&
             (vm.libraryText.isBlank() || likedName.lowercase().contains(vm.libraryText.trim().lowercase()))
         LazyColumn(Modifier.fillMaxSize()) {
-            if (!vm.status.playbackSignedIn) {
+            if (!vm.status.playbackSignedIn && !vm.spotifyAppMode) {
                 item { PlaybackSetupCard(vm) }
             }
             if (showLiked) item { CollectionRow(vm.liked) { vm.open(vm.liked) } }
@@ -581,11 +583,18 @@ private fun PlaybackSetupCard(vm: AppViewModel) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.playback_setup_title), fontWeight = FontWeight.SemiBold)
+            // A Free account can't use this phone's player, so the Spotify app comes first.
+            val free = vm.accountProduct != null && vm.accountProduct != "premium"
             Text(
-                stringResource(R.string.playback_setup_text),
+                stringResource(if (free) R.string.playback_free_text else R.string.playback_setup_text),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Button(onClick = vm::setUpPlayback) { Text(stringResource(R.string.playback_setup_button)) }
+            if (free) {
+                Button(onClick = { vm.chooseSpotifyAppMode(true) }) { Text(stringResource(R.string.playback_free_button)) }
+            } else {
+                Button(onClick = vm::setUpPlayback) { Text(stringResource(R.string.playback_setup_button)) }
+                TextButton(onClick = { vm.chooseSpotifyAppMode(true) }) { Text(stringResource(R.string.playback_free_button)) }
+            }
         }
     }
 }
