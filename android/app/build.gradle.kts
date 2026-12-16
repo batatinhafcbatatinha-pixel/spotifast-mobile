@@ -55,6 +55,12 @@ android {
     buildFeatures {
         compose = true
     }
+    // Only the languages the app is translated into (res/values-*): the
+    // libraries' strings for ~80 other locales would never be shown next
+    // to an English interface, and they made up most of resources.arsc.
+    androidResources {
+        localeFilters += listOf("en", "de", "es", "fr", "it", "pt")
+    }
     packaging {
         jniLibs.useLegacyPackaging = false
     }
